@@ -20,7 +20,7 @@ set -euo pipefail
 #   ARCH=x86_64
 #   GITHUB_REPO=zjs81/meshcore-open
 #   PUBLISH_OWNER=ilikehamradio
-#   PUBLISH_REPO=MeshCore-Open-AppImage-Builder
+#   PUBLISH_REPO=MeshCore-Open-Builder
 #   ONNXRUNTIME_VERSION=1.28.3   # auto-detected from plugin when possible
 #   SKIP_DEP_VERIFY=1            # skip post-bundle ldd gate
 #   UPSTREAM_TAG=BETA-99.0.0     # pin upstream git tag/release
@@ -39,7 +39,7 @@ ARCH="${ARCH:-x86_64}"
 GITHUB_REPO="${GITHUB_REPO:-zjs81/meshcore-open}"
 # Where YOUR AppImages are published (for Gear Lever auto-updates)
 PUBLISH_OWNER="${PUBLISH_OWNER:-ilikehamradio}"
-PUBLISH_REPO="${PUBLISH_REPO:-MeshCore-Open-AppImage-Builder}"
+PUBLISH_REPO="${PUBLISH_REPO:-MeshCore-Open-Builder}"
 # flutter_onnxruntime currently vendors 1.28.3; override if upstream bumps it.
 ONNXRUNTIME_VERSION="${ONNXRUNTIME_VERSION:-}"
 SKIP_DEP_VERIFY="${SKIP_DEP_VERIFY:-0}"
@@ -85,7 +85,7 @@ cleanup_workspace() {
   shopt -s dotglob nullglob
   for path in "${SCRIPT_DIR}"/*; do
     case "$(basename "${path}")" in
-      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
+      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
         continue
         ;;
     esac

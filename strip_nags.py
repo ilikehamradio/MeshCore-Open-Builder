@@ -25,7 +25,7 @@ PROMPT_KEY = "network_map_prompt_shown"
 
 GET_NODE_BANNER_STUB = '''import 'package:flutter/material.dart';
 
-/// Shop / affiliate banner removed in MeshCore-Open-AppImage-Builder builds.
+/// Shop / affiliate banner removed in MeshCore-Open-Builder builds.
 class GetNodeBanner extends StatelessWidget {
   final Future<dynamic> Function()? loadConfig;
   const GetNodeBanner({super.key, this.loadConfig});
@@ -73,9 +73,14 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
     root = source_root
     stats: dict[str, bool] = {}
 
-    scanner = root / "lib" / "screens" / "scanner_screen.dart"
-    if scanner.is_file():
-        text = scanner.read_text(encoding="utf-8")
+    # The "get a node" shop banner has lived on different launch screens
+    # across upstream releases (scanner_screen, later connect_screen).
+    for screen in ("scanner_screen", "connect_screen"):
+        path = root / "lib" / "screens" / f"{screen}.dart"
+        if not path.is_file():
+            stats[screen] = False
+            continue
+        text = path.read_text(encoding="utf-8")
         patched = text.replace(
             "bottomNavigationBar: const GetNodeBanner(),",
             "bottomNavigationBar: null,",
@@ -85,11 +90,9 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
                 "import '../widgets/get_node_banner.dart';\n",
                 "",
             )
-        stats["scanner_screen"] = patched != text
-        if stats["scanner_screen"]:
-            scanner.write_text(patched, encoding="utf-8")
-    else:
-        stats["scanner_screen"] = False
+        stats[screen] = patched != text
+        if stats[screen]:
+            path.write_text(patched, encoding="utf-8")
 
     banner_widget = root / "lib" / "widgets" / "get_node_banner.dart"
     if banner_widget.is_file():
@@ -102,11 +105,11 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
     if banner_service.is_file():
         text = banner_service.read_text(encoding="utf-8")
         needle = "Future<NodeBannerConfig?> load() async {"
-        if needle in text and "appimage-builder: strip banner" not in text:
+        if needle in text and "meshcore-open-builder: strip banner" not in text:
             text = text.replace(
                 needle,
                 "Future<NodeBannerConfig?> load() async {\n"
-                "    return null; // appimage-builder: strip banner\n"
+                "    return null; // meshcore-open-builder: strip banner\n"
                 "  }\n\n"
                 "  Future<NodeBannerConfig?> _loadOriginalDisabled() async {",
                 1,
@@ -114,7 +117,7 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
             banner_service.write_text(text, encoding="utf-8")
             stats["node_banner_service"] = True
         else:
-            stats["node_banner_service"] = "appimage-builder: strip banner" in text
+            stats["node_banner_service"] = "meshcore-open-builder: strip banner" in text
     else:
         stats["node_banner_service"] = False
 
@@ -124,17 +127,17 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
         marker = (
             "Future<void> maybeShowNetworkMapOptInDialog(BuildContext context) async {"
         )
-        if marker in text and "appimage-builder: no map upload prompt" not in text:
+        if marker in text and "meshcore-open-builder: no map upload prompt" not in text:
             text = text.replace(
                 marker,
-                marker + "\n  return; // appimage-builder: no map upload prompt",
+                marker + "\n  return; // meshcore-open-builder: no map upload prompt",
                 1,
             )
             opt_in.write_text(text, encoding="utf-8")
             stats["network_map_opt_in_dialog"] = True
         else:
             stats["network_map_opt_in_dialog"] = (
-                "appimage-builder: no map upload prompt" in text
+                "meshcore-open-builder: no map upload prompt" in text
             )
     else:
         stats["network_map_opt_in_dialog"] = False

@@ -1,0 +1,5 @@
+.build-apk/
+*.apk
+*.jks
+key.properties
+__pycache__/

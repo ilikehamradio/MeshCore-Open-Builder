@@ -1,0 +1,198 @@
+name: Build MeshCore Open (AppImage + APK)
+
+# Triggers:
+#   - workflow_dispatch: Actions → Run workflow (always builds both)
+#   - schedule: poll zjs81/meshcore-open for a new release tag. Builds whatever
+#     asset our matching release is missing (AppImage and/or APK). GitHub has
+#     no cross-repo "on release" event, so hourly cron is how we notice.
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.upstream.outputs.tag }}
+      need_appimage: ${{ steps.check.outputs.need_appimage }}
+      need_apk: ${{ steps.check.outputs.need_apk }}
+    steps:
+      - name: Get latest upstream release tag
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api repos/zjs81/meshcore-open/releases/latest --jq .tag_name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Upstream latest tag: $TAG"
+
+      - name: Decide what to build
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "need_appimage=true" >> "$GITHUB_OUTPUT"
+            echo "need_apk=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run; building everything for $TAG."
+            exit 0
+          fi
+          assets=$(gh release view "$TAG" --repo "${{ github.repository }}" \
+                     --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if grep -q '\.AppImage$' <<<"$assets"; then need_appimage=false; else need_appimage=true; fi
+          if grep -q '\.apk$' <<<"$assets"; then need_apk=false; else need_apk=true; fi
+          echo "need_appimage=$need_appimage" >> "$GITHUB_OUTPUT"
+          echo "need_apk=$need_apk" >> "$GITHUB_OUTPUT"
+          echo "$TAG: need_appimage=$need_appimage need_apk=$need_apk"
+
+  appimage:
+    needs: prepare
+    if: needs.prepare.outputs.need_appimage == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl unzip fuse libfuse2 python3 \
+            git clang cmake ninja-build pkg-config libgtk-3-dev
+
+      # Upstream pins an exact Flutter release in pubspec.yaml (environment.flutter)
+      # and pub get refuses any other version, so install exactly that one.
+      - name: Fetch upstream pubspec for Flutter version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .upstream-pubspec
+          gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=${{ needs.prepare.outputs.tag }}" \
+            -H "Accept: application/vnd.github.raw" > .upstream-pubspec/pubspec.yaml
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: .upstream-pubspec/pubspec.yaml
+          cache: true
+
+      - name: Build AppImage from patched upstream source
+        env:
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x build-appimage.sh strip_nags.py
+          python3 test_strip_nags.py
+          ./build-appimage.sh
+          test -f MeshcoreOpen-x86_64.AppImage
+          test -f MeshcoreOpen-x86_64.AppImage.zsync
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: |
+            MeshcoreOpen-x86_64.AppImage
+            MeshcoreOpen-x86_64.AppImage.zsync
+          retention-days: 3
+
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.need_apk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Fetch upstream pubspec for Flutter version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .upstream-pubspec
+          gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=${{ needs.prepare.outputs.tag }}" \
+            -H "Accept: application/vnd.github.raw" > .upstream-pubspec/pubspec.yaml
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: .upstream-pubspec/pubspec.yaml
+          cache: true
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ needs.prepare.outputs.tag }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build signed APK from patched upstream source
+        env:
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x build-apk.sh strip_nags.py
+          python3 test_strip_nags.py
+          ./build-apk.sh
+          ls -l *.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: "*.apk"
+          retention-days: 3
+
+  release:
+    needs: [prepare, appimage, android]
+    if: >-
+      !cancelled() &&
+      (needs.appimage.result == 'success' || needs.android.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*)
+          ls -l "${files[@]}"
+          notes="Nag-stripped builds of zjs81/meshcore-open \`$TAG\` from source (\"get a node\" shop banner and map-contribute prompt removed).
+
+          - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
+          - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open.nonag\`, installs alongside the official app. Track updates with Obtainium: add \`https://github.com/$REPO\`."
+          notes="$(sed 's/^          //' <<<"$notes")"
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --notes "$notes"
+          else
+            gh release create "$TAG" "${files[@]}" --repo "$REPO" \
+              --title "MeshCore Open $TAG" --notes "$notes"
+          fi

@@ -90,7 +90,7 @@ class StripNagsSourceTests(unittest.TestCase):
             self.assertNotIn("GetNodeBanner", scanner_text)
             self.assertIn("SizedBox.shrink()", banner.read_text(encoding="utf-8"))
             self.assertIn(
-                "appimage-builder: no map upload prompt",
+                "meshcore-open-builder: no map upload prompt",
                 opt_in.read_text(encoding="utf-8"),
             )
             settings_text = settings.read_text(encoding="utf-8")
@@ -99,6 +99,29 @@ class StripNagsSourceTests(unittest.TestCase):
                 "json['network_map_prompt_shown'] as bool? ?? true,",
                 settings_text,
             )
+
+
+    def test_patch_upstream_sources_removes_banner_from_connect_screen(self) -> None:
+        # Arrange
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            connect = root / "lib" / "screens" / "connect_screen.dart"
+            connect.parent.mkdir(parents=True)
+            connect.write_text(
+                "import '../widgets/get_node_banner.dart';\n"
+                "      bottomNavigationBar: const GetNodeBanner(),\n",
+                encoding="utf-8",
+            )
+
+            # Act
+            stats = strip_nags.patch_upstream_sources(root)
+
+            # Assert
+            self.assertTrue(stats["connect_screen"])
+            self.assertFalse(stats["scanner_screen"])
+            connect_text = connect.read_text(encoding="utf-8")
+            self.assertIn("bottomNavigationBar: null,", connect_text)
+            self.assertNotIn("GetNodeBanner", connect_text)
 
 
 if __name__ == "__main__":
