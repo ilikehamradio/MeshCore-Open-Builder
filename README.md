@@ -23,6 +23,7 @@ Pushing a change to `patches/` or the build scripts rebuilds the current tag.
 |---|---|---|
 | Linux x86_64 | `MeshcoreOpen-x86_64.AppImage` | zsync / AppImageUpdate |
 | Android arm64 | `MeshcoreOpen-<ver>-arm64-v8a.apk` | [Obtainium](https://obtainium.imranr.dev) |
+| Windows x64 | `MeshcoreOpen-<ver>-windows-x64-setup.exe` | Built-in: the app checks `windows-update.json` on the latest release |
 
 ## Android + Obtainium
 
@@ -51,10 +52,30 @@ python3 test_strip_nags.py
 ALLOW_DEBUG_SIGNING=1 ./build-apk.sh    # needs flutter + JDK 17 + Android SDK
 ```
 
+## Windows
+
+The installer (Inno Setup, [`installer/meshcore-open.iss`](installer/meshcore-open.iss))
+installs per user under `%LOCALAPPDATA%\Programs\MeshCore Open`, so no admin
+rights or UAC prompt. It isn't code-signed, so SmartScreen may warn the first
+time (More info → Run anyway).
+
+Windows builds carry a self-updater ([`patches/windows/`](patches/windows/)).
+Each build compiles in the CI run number as its build ID; the release's
+`windows-update.json` names the newest build, its installer and SHA-256. Ten
+seconds after launch and every 6 hours, the app fetches that file. When a newer
+build exists it downloads and verifies the installer, then asks to
+**Install and restart**: the app exits, the installer runs silently and
+relaunches it. **Later** skips that build until the next launch. Rebuilds of
+the same upstream version count as updates.
+
+```sh
+BUILD_ID=1 ./build-windows.sh   # Git Bash; needs flutter + VS C++ tools + Inno Setup 6
+```
+
 ### Feature patches
 
 `patches/*.patch` are applied in name order after the nag strip
-(`apply-patches.sh`). A patch upstream has already merged is skipped; one that
+(`apply-patches.sh`); `patches/windows/*.patch` only to the Windows build. A patch upstream has already merged is skipped; one that
 no longer applies fails the build. Leave generated
 `lib/l10n/app_localizations*.dart` out of patches: `flutter pub get`
 regenerates them from the patched `.arb` files. Make a patch from a commit with:

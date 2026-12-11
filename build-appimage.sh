@@ -88,7 +88,7 @@ cleanup_workspace() {
   shopt -s dotglob nullglob
   for path in "${SCRIPT_DIR}"/*; do
     case "$(basename "${path}")" in
-      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|apply-patches.sh|patches|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
+      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|build-windows.sh|installer|apply-patches.sh|patches|.gitattributes|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
         continue
         ;;
     esac

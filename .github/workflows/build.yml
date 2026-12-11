@@ -1,4 +1,4 @@
-name: Build MeshCore Open (AppImage + APK)
+name: Build MeshCore Open (AppImage + APK + Windows)
 
 # Triggers:
 #   - workflow_dispatch: Actions → Run workflow (always builds both)
@@ -15,6 +15,8 @@ on:
       - "apply-patches.sh"
       - "build-apk.sh"
       - "build-appimage.sh"
+      - "build-windows.sh"
+      - "installer/**"
       - "strip_nags.py"
   schedule:
     - cron: "15 * * * *"
@@ -34,6 +36,7 @@ jobs:
       tag: ${{ steps.upstream.outputs.tag }}
       need_appimage: ${{ steps.check.outputs.need_appimage }}
       need_apk: ${{ steps.check.outputs.need_apk }}
+      need_windows: ${{ steps.check.outputs.need_windows }}
     steps:
       - name: Get latest upstream release tag
         id: upstream
@@ -53,6 +56,7 @@ jobs:
           if [[ "${{ github.event_name }}" != "schedule" ]]; then
             echo "need_appimage=true" >> "$GITHUB_OUTPUT"
             echo "need_apk=true" >> "$GITHUB_OUTPUT"
+            echo "need_windows=true" >> "$GITHUB_OUTPUT"
             echo "${{ github.event_name }} run; building everything for $TAG."
             exit 0
           fi
@@ -60,9 +64,11 @@ jobs:
                      --json assets --jq '.assets[].name' 2>/dev/null || true)
           if grep -q '\.AppImage$' <<<"$assets"; then need_appimage=false; else need_appimage=true; fi
           if grep -q '\.apk$' <<<"$assets"; then need_apk=false; else need_apk=true; fi
+          if grep -q 'windows-x64-setup\.exe$' <<<"$assets"; then need_windows=false; else need_windows=true; fi
           echo "need_appimage=$need_appimage" >> "$GITHUB_OUTPUT"
           echo "need_apk=$need_apk" >> "$GITHUB_OUTPUT"
-          echo "$TAG: need_appimage=$need_appimage need_apk=$need_apk"
+          echo "need_windows=$need_windows" >> "$GITHUB_OUTPUT"
+          echo "$TAG: need_appimage=$need_appimage need_apk=$need_apk need_windows=$need_windows"
 
   appimage:
     needs: prepare
@@ -172,11 +178,66 @@ jobs:
           path: "*.apk"
           retention-days: 3
 
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.need_windows == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Patch files must keep LF endings for git apply.
+      - name: Disable CRLF conversion
+        run: git config --global core.autocrlf false
+
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Fetch upstream pubspec for Flutter version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .upstream-pubspec
+          gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=${{ needs.prepare.outputs.tag }}" \
+            -H "Accept: application/vnd.github.raw" > .upstream-pubspec/pubspec.yaml
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: .upstream-pubspec/pubspec.yaml
+          cache: true
+
+      - name: Install Inno Setup
+        run: |
+          if [[ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+            choco install innosetup -y --no-progress
+          fi
+
+      - name: Build Windows installer from patched upstream source
+        env:
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_REPO: ${{ github.repository }}
+          BUILD_ID: ${{ github.run_number }}
+        run: |
+          ./build-windows.sh
+          ls -l *-windows-x64-setup.exe windows-update.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            *-windows-x64-setup.exe
+            windows-update.json
+          retention-days: 3
+
   release:
-    needs: [prepare, appimage, android]
+    needs: [prepare, appimage, android, windows]
     if: >-
       !cancelled() &&
-      (needs.appimage.result == 'success' || needs.android.result == 'success')
+      (needs.appimage.result == 'success' || needs.android.result == 'success' ||
+       needs.windows.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -198,6 +259,7 @@ jobs:
           - **Channel message menu:** *Message privately* opens a DM with the sender (adding them to contacts first if needed); *Add to contacts* saves the sender, offering to replace a contact when the list is full.
 
           - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
+          - **Windows (x64):** \`MeshcoreOpen-*-windows-x64-setup.exe\` — per-user install, no admin needed. Not code-signed, so SmartScreen may warn (More info → Run anyway). The app checks this repo for updates and offers to install them.
           - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open\` (uninstall the official app first; different signing key). Track updates with Obtainium: add \`https://github.com/$REPO\`."
           notes="$(sed 's/^          //' <<<"$notes")"
 

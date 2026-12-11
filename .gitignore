@@ -3,3 +3,6 @@
 *.jks
 key.properties
 __pycache__/
+.build-windows/
+*-windows-x64-setup.exe
+windows-update.json

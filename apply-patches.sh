@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Applies feature patches from patches/*.patch (in name order) to an upstream
 # checkout. Sourced by build-appimage.sh and build-apk.sh, or run directly:
-#   ./apply-patches.sh <upstream-src-dir>
+#   ./apply-patches.sh <upstream-src-dir> [subdir]
+#
+# With a subdir (e.g. "windows"), applies patches/<subdir>/*.patch instead:
+# platform-only patches that the other builds never see.
 #
 # A patch upstream has already merged (it reverse-applies cleanly) is skipped.
 # A patch that neither applies nor is already present fails the build, so a
@@ -14,7 +17,7 @@
 apply_feature_patches() {
   local src_dir="$1"
   local patch_dir
-  patch_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches"
+  patch_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches${2:+/$2}"
   local patch name
 
   shopt -s nullglob
@@ -39,6 +42,6 @@ apply_feature_patches() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   set -euo pipefail
-  [[ $# -eq 1 ]] || { echo "usage: $0 <upstream-src-dir>" >&2; exit 2; }
-  apply_feature_patches "$1"
+  [[ $# -ge 1 && $# -le 2 ]] || { echo "usage: $0 <upstream-src-dir> [subdir]" >&2; exit 2; }
+  apply_feature_patches "$@"
 fi
