@@ -9,7 +9,7 @@ set -euo pipefail
 # suitable for tracking with Obtainium (https://obtainium.imranr.dev):
 #   1. Clone GITHUB_REPO @ UPSTREAM_TAG (or latest release tag)
 #   2. strip_nags.py patch-sources (shop banner + map contribute prompt)
-#   3. Swap applicationId/label so it installs alongside the official app
+#   3. Optionally override applicationId/label (defaults match upstream)
 #   4. flutter build apk --release, signed with OUR stable release key
 #
 # Obtainium only offers an update when the new APK is signed with the same key
@@ -26,7 +26,7 @@ set -euo pipefail
 # Optional env overrides:
 #   GITHUB_REPO=zjs81/meshcore-open
 #   UPSTREAM_TAG=BETA-99.0.0                       # pin upstream git tag
-#   APPLICATION_ID=com.meshcore.meshcore_open.alt
+#   APPLICATION_ID=com.meshcore.meshcore_open
 #   APP_LABEL="MeshCore Open"
 #   ANDROID_AUTO=true                              # match upstream's release APK
 #   OUTPUT_APK=MeshcoreOpen-<version>-arm64-v8a.apk
@@ -34,7 +34,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITHUB_REPO="${GITHUB_REPO:-zjs81/meshcore-open}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-}"
-APPLICATION_ID="${APPLICATION_ID:-com.meshcore.meshcore_open.alt}"
+APPLICATION_ID="${APPLICATION_ID:-com.meshcore.meshcore_open}"
 APP_LABEL="${APP_LABEL:-MeshCore Open}"
 ANDROID_AUTO="${ANDROID_AUTO:-true}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
@@ -84,8 +84,8 @@ keyPassword=${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD}}
 EOF
 }
 
-# A distinct applicationId means our differently-signed APK can't collide with
-# the official install (Android refuses signature-mismatched upgrades).
+# Optional applicationId/label override (APPLICATION_ID / APP_LABEL env);
+# defaults are upstream's own values, making these seds no-ops.
 rebrand_android() {
   local android_dir="$1"
   local gradle="${android_dir}/app/build.gradle.kts"

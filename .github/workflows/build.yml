@@ -186,7 +186,7 @@ jobs:
           notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed.
 
           - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
-          - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open.alt\`, installs alongside the official app. Track updates with Obtainium: add \`https://github.com/$REPO\`."
+          - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open\` (uninstall the official app first; different signing key). Track updates with Obtainium: add \`https://github.com/$REPO\`."
           notes="$(sed 's/^          //' <<<"$notes")"
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
