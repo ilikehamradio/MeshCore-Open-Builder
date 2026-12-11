@@ -108,7 +108,8 @@ main() {
   version="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "${src_dir}/pubspec.yaml" | head -n1)"
   name="MeshcoreOpen-${version}-windows-x64-setup"
 
-  "${iscc}" /Qp \
+  # Git Bash rewrites /-prefixed args as paths; ISCC options must pass as-is.
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "${iscc}" /Qp \
     "/DAppVersion=${version}" \
     "/DSourceDir=$(cygpath -w "${bundle}")" \
     "/DIconFile=$(cygpath -w "${src_dir}/windows/runner/resources/app_icon.ico")" \
