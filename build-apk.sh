@@ -31,6 +31,8 @@ set -euo pipefail
 #   APP_LABEL="MeshCore Open"
 #   ANDROID_AUTO=true                              # match upstream's release APK
 #   OUTPUT_APK=MeshcoreOpen-<version>-arm64-v8a.apk
+#   BUILD_ID=123                                   # enables the in-app updater
+#   PUBLISH_REPO=ilikehamradio/MeshCore-Open-Builder
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITHUB_REPO="${GITHUB_REPO:-zjs81/meshcore-open}"
@@ -38,6 +40,10 @@ UPSTREAM_TAG="${UPSTREAM_TAG:-}"
 APPLICATION_ID="${APPLICATION_ID:-com.meshcore.meshcore_open}"
 APP_LABEL="${APP_LABEL:-MeshCore Open}"
 ANDROID_AUTO="${ANDROID_AUTO:-true}"
+# In-app self-update: increasing build number (CI run number) and the repo
+# whose latest release carries android-update.json. Unset BUILD_ID disables it.
+BUILD_ID="${BUILD_ID:-}"
+PUBLISH_REPO="${PUBLISH_REPO:-ilikehamradio/MeshCore-Open-Builder}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.build-apk}"
 # shellcheck source=apply-patches.sh
@@ -116,11 +122,18 @@ main() {
   rebrand_android "${src_dir}/android"
   setup_signing "${src_dir}/android"
 
+  local defines=()
+  if [[ -n "${BUILD_ID}" ]]; then
+    defines=(
+      "--dart-define=BUILDER_BUILD_ID=${BUILD_ID}"
+      "--dart-define=BUILDER_UPDATE_BASE=https://github.com/${PUBLISH_REPO}/releases/latest/download/"
+    )
+  fi
   (
     cd "${src_dir}"
     "${flutter}" pub get
     "${flutter}" build apk --release --no-pub \
-      --android-project-arg="androidAuto=${ANDROID_AUTO}"
+      --android-project-arg="androidAuto=${ANDROID_AUTO}" "${defines[@]}"
   )
 
   local built="${src_dir}/build/app/outputs/flutter-apk/app-release.apk"
@@ -132,6 +145,21 @@ main() {
   cp "${built}" "${out}"
   rm -f "${src_dir}/android/app/release.jks" "${src_dir}/android/key.properties"
   echo "Built ${out}"
+
+  if [[ -n "${BUILD_ID}" ]]; then
+    local sha
+    sha="$(sha256sum "${out}" | cut -d' ' -f1)"
+    cat > "${SCRIPT_DIR}/android-update.json" <<EOF
+{
+  "build": ${BUILD_ID},
+  "version": "${version}",
+  "tag": "${tag}",
+  "url": "https://github.com/${PUBLISH_REPO}/releases/download/${tag}/$(basename "${out}")",
+  "sha256": "${sha}"
+}
+EOF
+    echo "Wrote android-update.json for build ${BUILD_ID}"
+  fi
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "apk=${out}" >> "${GITHUB_OUTPUT}"
   fi

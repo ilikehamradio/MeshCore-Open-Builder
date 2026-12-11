@@ -21,9 +21,9 @@ Pushing a change to `patches/` or the build scripts rebuilds the current tag.
 
 | Platform | Asset | Updates |
 |---|---|---|
-| Linux x86_64 | `MeshcoreOpen-x86_64.AppImage` | zsync / AppImageUpdate |
-| Android arm64 | `MeshcoreOpen-<ver>-arm64-v8a.apk` | [Obtainium](https://obtainium.imranr.dev) |
-| Windows x64 | `MeshcoreOpen-<ver>-windows-x64-setup.exe` | Built-in: the app checks `windows-update.json` on the latest release |
+| Linux x86_64 | `MeshcoreOpen-x86_64.AppImage` | In-app, or zsync / AppImageUpdate |
+| Android arm64 | `MeshcoreOpen-<ver>-arm64-v8a.apk` | In-app, or [Obtainium](https://obtainium.imranr.dev) |
+| Windows x64 | `MeshcoreOpen-<ver>-windows-x64-setup.exe` | In-app (see below) |
 
 ## Android + Obtainium
 
@@ -59,23 +59,32 @@ installs per user under `%LOCALAPPDATA%\Programs\MeshCore Open`, so no admin
 rights or UAC prompt. It isn't code-signed, so SmartScreen may warn the first
 time (More info → Run anyway).
 
-Windows builds carry a self-updater ([`patches/windows/`](patches/windows/)).
-Each build compiles in the CI run number as its build ID; the release's
-`windows-update.json` names the newest build, its installer and SHA-256. Ten
-seconds after launch and every 6 hours, the app fetches that file. When a newer
-build exists it downloads and verifies the installer, then asks to
-**Install and restart**: the app exits, the installer runs silently and
-relaunches it. **Later** skips that build until the next launch. Rebuilds of
-the same upstream version count as updates.
-
 ```sh
 BUILD_ID=1 ./build-windows.sh   # Git Bash; needs flutter + VS C++ tools + Inno Setup 6
 ```
 
+## In-app updates
+
+All three builds carry a self-updater ([`patches/0002-builder-self-update.patch`](patches/0002-builder-self-update.patch)).
+Each build compiles in the CI run number as its build ID, and each release has
+one feed per platform (`windows-update.json`, `linux-update.json`,
+`android-update.json`) naming the newest build, its file and SHA-256. Ten
+seconds after launch and every 6 hours the app fetches its feed; when a newer
+build exists it downloads and verifies it, then asks before installing:
+
+| Platform | Install |
+|---|---|
+| Windows | **Install and restart**: the installer runs silently and relaunches the app |
+| Linux AppImage | **Install and restart**: the running AppImage file is replaced in place and relaunched (its folder must be writable) |
+| Android | **Install**: hands the APK to Android's installer, which asks you to confirm. The first time, Android asks you to allow installs from MeshCore Open |
+
+**Later** skips that build until the next launch. Rebuilds of the same upstream
+version count as updates. Local builds without `BUILD_ID` don't self-update.
+
 ### Feature patches
 
 `patches/*.patch` are applied in name order after the nag strip
-(`apply-patches.sh`); `patches/windows/*.patch` only to the Windows build. A patch upstream has already merged is skipped; one that
+(`apply-patches.sh`); a `patches/<platform>/` folder can hold patches for one build only. A patch upstream has already merged is skipped; one that
 no longer applies fails the build. Leave generated
 `lib/l10n/app_localizations*.dart` out of patches: `flutter pub get`
 regenerates them from the patched `.arb` files. Make a patch from a commit with:

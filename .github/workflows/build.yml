@@ -105,12 +105,15 @@ jobs:
         env:
           UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
           GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_GH_REPO: ${{ github.repository }}
+          BUILD_ID: ${{ github.run_number }}
         run: |
           chmod +x build-appimage.sh strip_nags.py
           python3 test_strip_nags.py
           ./build-appimage.sh
           test -f MeshcoreOpen-x86_64.AppImage
           test -f MeshcoreOpen-x86_64.AppImage.zsync
+          test -f linux-update.json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -118,6 +121,7 @@ jobs:
           path: |
             MeshcoreOpen-x86_64.AppImage
             MeshcoreOpen-x86_64.AppImage.zsync
+            linux-update.json
           retention-days: 3
 
   android:
@@ -162,6 +166,8 @@ jobs:
         env:
           UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
           GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_REPO: ${{ github.repository }}
+          BUILD_ID: ${{ github.run_number }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -170,12 +176,14 @@ jobs:
           chmod +x build-apk.sh strip_nags.py
           python3 test_strip_nags.py
           ./build-apk.sh
-          ls -l *.apk
+          ls -l *.apk android-update.json
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: "*.apk"
+          path: |
+            *.apk
+            android-update.json
           retention-days: 3
 
   windows:
@@ -201,8 +209,10 @@ jobs:
           gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=${{ needs.prepare.outputs.tag }}" \
             -H "Accept: application/vnd.github.raw" > .upstream-pubspec/pubspec.yaml
 
+      # Pinned to the version upstream builds Windows with: later v2 releases
+      # call unzip, which windows-latest's Git Bash doesn't have.
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           flutter-version-file: .upstream-pubspec/pubspec.yaml
@@ -258,8 +268,10 @@ jobs:
 
           - **Channel message menu:** *Message privately* opens a DM with the sender (adding them to contacts first if needed); *Add to contacts* saves the sender, offering to replace a contact when the list is full.
 
+          All three check this repo for newer builds and offer to install them from inside the app (Android shows its usual install confirmation).
+
           - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
-          - **Windows (x64):** \`MeshcoreOpen-*-windows-x64-setup.exe\` — per-user install, no admin needed. Not code-signed, so SmartScreen may warn (More info → Run anyway). The app checks this repo for updates and offers to install them.
+          - **Windows (x64):** \`MeshcoreOpen-*-windows-x64-setup.exe\` — per-user install, no admin needed. Not code-signed, so SmartScreen may warn (More info → Run anyway).
           - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open\` (uninstall the official app first; different signing key). Track updates with Obtainium: add \`https://github.com/$REPO\`."
           notes="$(sed 's/^          //' <<<"$notes")"
 

@@ -8,7 +8,7 @@ set -euo pipefail
 # Builds a nag-stripped MeshCore Open Windows installer from upstream source:
 #   1. Clone GITHUB_REPO @ UPSTREAM_TAG (or latest release tag)
 #   2. strip_nags.py patch-sources, then feature patches from patches/ and
-#      Windows-only patches from patches/windows/ (in-app self-update)
+#      (including the in-app self-update)
 #   3. flutter build windows --release, with the build ID and update feed URL
 #      compiled in
 #   4. Inno Setup installer + windows-update.json (the self-update feed)
@@ -86,13 +86,12 @@ main() {
 
   "${py}" -I "${STRIP_NAGS_PY}" patch-sources "${src_dir}"
   apply_feature_patches "${src_dir}"
-  apply_feature_patches "${src_dir}" windows
 
   local defines=()
   if [[ -n "${BUILD_ID}" ]]; then
     defines=(
       "--dart-define=BUILDER_BUILD_ID=${BUILD_ID}"
-      "--dart-define=BUILDER_UPDATE_URL=https://github.com/${PUBLISH_REPO}/releases/latest/download/${FEED_NAME}"
+      "--dart-define=BUILDER_UPDATE_BASE=https://github.com/${PUBLISH_REPO}/releases/latest/download/"
     )
   fi
 

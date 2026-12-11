@@ -25,6 +25,7 @@ set -euo pipefail
 #   ONNXRUNTIME_VERSION=1.28.3   # auto-detected from plugin when possible
 #   SKIP_DEP_VERIFY=1            # skip post-bundle ldd gate
 #   UPSTREAM_TAG=BETA-99.0.0     # pin upstream git tag/release
+#   BUILD_ID=123                 # enables the in-app updater; writes linux-update.json
 #
 # Audit of ~/AppImages/meshcoreopen.appimage (2026-10-28):
 #   Hard startup miss: libonnxruntime.so.1 (flutter_onnxruntime → 1.28.3)
@@ -45,6 +46,12 @@ PUBLISH_REPO="${PUBLISH_REPO:-MeshCore-Open-Builder}"
 ONNXRUNTIME_VERSION="${ONNXRUNTIME_VERSION:-}"
 SKIP_DEP_VERIFY="${SKIP_DEP_VERIFY:-0}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-}"
+# In-app self-update: increasing build number (CI run number) and the repo
+# whose latest release carries linux-update.json. Unset BUILD_ID disables it.
+BUILD_ID="${BUILD_ID:-}"
+PUBLISH_GH_REPO="${PUBLISH_GH_REPO:-${PUBLISH_OWNER}/${PUBLISH_REPO}}"
+BUILT_TAG=""
+BUILT_VERSION=""
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 # shellcheck source=apply-patches.sh
 source "${SCRIPT_DIR}/apply-patches.sh"
@@ -432,8 +439,17 @@ build_from_patched_source() {
     # (and, on hosts with a newer glibc than its baseline, rebuilds the whole
     # app inside a Podman/Docker Ubuntu container). We package ourselves, so
     # skip that and just produce the plain Flutter bundle.
-    MESHCORE_BUILD_APPIMAGE=0 "${flutter_bin}" build linux --release --no-pub
+    local defines=()
+    if [[ -n "${BUILD_ID}" ]]; then
+      defines=(
+        "--dart-define=BUILDER_BUILD_ID=${BUILD_ID}"
+        "--dart-define=BUILDER_UPDATE_BASE=https://github.com/${PUBLISH_GH_REPO}/releases/latest/download/"
+      )
+    fi
+    MESHCORE_BUILD_APPIMAGE=0 "${flutter_bin}" build linux --release --no-pub "${defines[@]}"
   )
+  BUILT_TAG="${tag}"
+  BUILT_VERSION="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "${src_dir}/pubspec.yaml" | head -n1)"
 
   bundle_dir="${src_dir}/build/linux/x64/release/bundle"
   if [[ ! -d "${bundle_dir}" ]]; then
@@ -550,6 +566,21 @@ EOF
   echo "Done. Created:"
   echo "  ${SCRIPT_DIR}/${OUTPUT_NAME}"
   echo "  ${SCRIPT_DIR}/${ZSYNC_NAME}"
+
+  if [[ -n "${BUILD_ID}" ]]; then
+    local sha
+    sha="$(sha256sum "${SCRIPT_DIR}/${OUTPUT_NAME}" | cut -d' ' -f1)"
+    cat > "${SCRIPT_DIR}/linux-update.json" <<EOF
+{
+  "build": ${BUILD_ID},
+  "version": "${BUILT_VERSION}",
+  "tag": "${BUILT_TAG}",
+  "url": "https://github.com/${PUBLISH_GH_REPO}/releases/download/${BUILT_TAG}/${OUTPUT_NAME}",
+  "sha256": "${sha}"
+}
+EOF
+    echo "  ${SCRIPT_DIR}/linux-update.json (build ${BUILD_ID})"
+  fi
 }
 
 main "$@"

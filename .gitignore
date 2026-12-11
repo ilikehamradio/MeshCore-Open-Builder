@@ -6,3 +6,5 @@ __pycache__/
 .build-windows/
 *-windows-x64-setup.exe
 windows-update.json
+linux-update.json
+android-update.json

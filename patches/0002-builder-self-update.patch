@@ -1,0 +1,405 @@
+From f9a9c03285a475f2017e4422b2d24f52fc081042 Mon Sep 17 00:00:00 2001
+From: I Like Ham Radio <240007647+ilikehamradio@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:17:45 -0500
+Subject: [PATCH] MeshCore-Open-Builder self-update (Windows, Linux AppImage,
+ Android)
+
+---
+ android/app/src/main/AndroidManifest.xml      |  11 +
+ .../meshcore_open/BuilderUpdateInstaller.kt   |  70 ++++++
+ .../meshcore/meshcore_open/MainActivity.kt    |   1 +
+ .../src/main/res/xml/builder_update_paths.xml |   5 +
+ lib/main.dart                                 |   7 +
+ lib/services/builder_update_service.dart      | 211 ++++++++++++++++++
+ 6 files changed, 305 insertions(+)
+ create mode 100644 android/app/src/main/kotlin/com/meshcore/meshcore_open/BuilderUpdateInstaller.kt
+ create mode 100644 android/app/src/main/res/xml/builder_update_paths.xml
+ create mode 100644 lib/services/builder_update_service.dart
+
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index a7e1ceb3..9694abfe 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -20,6 +20,8 @@
+     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+     <!-- Camera permission for QR code scanning -->
+     <uses-permission android:name="android.permission.CAMERA"/>
++    <!-- MeshCore-Open-Builder self-update: hand downloaded APKs to the installer -->
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+ 
+@@ -40,6 +42,15 @@
+         <receiver
+             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
+             android:exported="false" />
++        <provider
++            android:name="androidx.core.content.FileProvider"
++            android:authorities="${applicationId}.builder_update"
++            android:exported="false"
++            android:grantUriPermissions="true">
++            <meta-data
++                android:name="android.support.FILE_PROVIDER_PATHS"
++                android:resource="@xml/builder_update_paths" />
++        </provider>
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+diff --git a/android/app/src/main/kotlin/com/meshcore/meshcore_open/BuilderUpdateInstaller.kt b/android/app/src/main/kotlin/com/meshcore/meshcore_open/BuilderUpdateInstaller.kt
+new file mode 100644
+index 00000000..d97fba55
+--- /dev/null
++++ b/android/app/src/main/kotlin/com/meshcore/meshcore_open/BuilderUpdateInstaller.kt
+@@ -0,0 +1,70 @@
++package com.meshcore.meshcore_open
++
++import android.content.Context
++import android.content.Intent
++import android.net.Uri
++import android.os.Build
++import android.provider.Settings
++import androidx.core.content.FileProvider
++import io.flutter.embedding.engine.plugins.FlutterPlugin
++import io.flutter.plugin.common.MethodCall
++import io.flutter.plugin.common.MethodChannel
++import java.io.File
++
++// Hands an APK downloaded by the MeshCore-Open-Builder self-updater to the
++// system package installer. Android always shows its own confirm screen; the
++// first time it also asks to allow installs from this app.
++class BuilderUpdateInstaller : FlutterPlugin, MethodChannel.MethodCallHandler {
++    private var channel: MethodChannel? = null
++    private var context: Context? = null
++
++    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
++        context = binding.applicationContext
++        channel = MethodChannel(binding.binaryMessenger, "meshcore_open/builder_update")
++            .also { it.setMethodCallHandler(this) }
++    }
++
++    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
++        channel?.setMethodCallHandler(null)
++        channel = null
++        context = null
++    }
++
++    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
++        val ctx = context ?: return result.error("no_context", null, null)
++        when (call.method) {
++            "canInstall" -> result.success(
++                Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
++                    ctx.packageManager.canRequestPackageInstalls(),
++            )
++            "openInstallSettings" -> {
++                ctx.startActivity(
++                    Intent(
++                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
++                        Uri.parse("package:${ctx.packageName}"),
++                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
++                )
++                result.success(null)
++            }
++            "install" -> {
++                val path = call.argument<String>("path")
++                    ?: return result.error("no_path", null, null)
++                val uri = FileProvider.getUriForFile(
++                    ctx,
++                    "${ctx.packageName}.builder_update",
++                    File(path),
++                )
++                ctx.startActivity(
++                    Intent(Intent.ACTION_VIEW)
++                        .setDataAndType(uri, "application/vnd.android.package-archive")
++                        .addFlags(
++                            Intent.FLAG_ACTIVITY_NEW_TASK or
++                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
++                        ),
++                )
++                result.success(null)
++            }
++            else -> result.notImplemented()
++        }
++    }
++}
+diff --git a/android/app/src/main/kotlin/com/meshcore/meshcore_open/MainActivity.kt b/android/app/src/main/kotlin/com/meshcore/meshcore_open/MainActivity.kt
+index 358457b3..7a533c11 100644
+--- a/android/app/src/main/kotlin/com/meshcore/meshcore_open/MainActivity.kt
++++ b/android/app/src/main/kotlin/com/meshcore/meshcore_open/MainActivity.kt
+@@ -113,6 +113,7 @@ class MainActivity : FlutterFragmentActivity() {
+         val shellArgs = FlutterShellArgs.fromIntent(intent).toArray()
+         val engine = FlutterEngine(applicationContext, shellArgs)
+         engine.plugins.add(MeshcoreUsbFunctions())
++        engine.plugins.add(BuilderUpdateInstaller())
+         ViewUtils.calculateMaximumDisplayMetrics(this, engine)
+         engine.navigationChannel.setInitialRoute(initialRoute ?: "/")
+         engine.dartExecutor.executeDartEntrypoint(
+diff --git a/android/app/src/main/res/xml/builder_update_paths.xml b/android/app/src/main/res/xml/builder_update_paths.xml
+new file mode 100644
+index 00000000..9ca7e2c2
+--- /dev/null
++++ b/android/app/src/main/res/xml/builder_update_paths.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- APKs downloaded by the MeshCore-Open-Builder self-updater. -->
++<paths>
++    <cache-path name="builder_updates" path="builder_updates/" />
++</paths>
+diff --git a/lib/main.dart b/lib/main.dart
+index ac75872b..ebbe710c 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -21,6 +21,7 @@ import 'helpers/message_url_image_helper.dart';
+ import 'models/image_codec_support.dart';
+ import 'screens/connect_screen.dart';
+ import 'services/image_chunk_transport.dart';
++import 'services/builder_update_service.dart';
+ import 'services/image_codec_service.dart';
+ import 'services/image_codec_settings_store.dart';
+ import 'services/mcoimg/mcoimg_message_store.dart';
+@@ -494,6 +495,10 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+ 
+   // Chosen once: the settings Consumer below rebuilds MaterialApp, and a new
+   // home there would replace the route the user is on.
++  late final BuilderUpdateService _builderUpdates = BuilderUpdateService(
++    _navigatorKey,
++  );
++
+   late final Widget _home = widget.connector.hasRadioData
+       ? const ChannelsScreen()
+       : const ConnectScreen();
+@@ -503,6 +508,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+     super.initState();
+     WidgetsBinding.instance.addObserver(this);
+     _notificationNavigator.attach();
++    _builderUpdates.start();
+     _imageSweepTimer = Timer.periodic(
+       _kImageSweepInterval,
+       (_) => widget.imageReassembler.evictExpired(),
+@@ -512,6 +518,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+   @override
+   void dispose() {
+     _notificationNavigator.dispose();
++    _builderUpdates.dispose();
+     _imageSweepTimer?.cancel();
+     WidgetsBinding.instance.removeObserver(this);
+     super.dispose();
+diff --git a/lib/services/builder_update_service.dart b/lib/services/builder_update_service.dart
+new file mode 100644
+index 00000000..d3812e3a
+--- /dev/null
++++ b/lib/services/builder_update_service.dart
+@@ -0,0 +1,211 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:crypto/crypto.dart';
++import 'package:flutter/foundation.dart';
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++import 'package:http/http.dart' as http;
++import 'package:path_provider/path_provider.dart';
++
++/// Self-update for builds from MeshCore-Open-Builder (Windows installer,
++/// Linux AppImage, Android APK).
++///
++/// The build passes `--dart-define=BUILDER_BUILD_ID=<CI run number>` and
++/// `--dart-define=BUILDER_UPDATE_BASE=<.../releases/latest/download/>`. The
++/// release carries one feed per platform (`windows-update.json`,
++/// `linux-update.json`, `android-update.json`) naming the newest build:
++/// `{build, version, url, sha256}`. When it is newer than this build, the
++/// file is downloaded and checked, the user is asked, and it is installed:
++///
++/// - Windows: the installer runs silently and relaunches the app.
++/// - Linux: the running AppImage (`$APPIMAGE`) is replaced and relaunched.
++/// - Android: the APK goes to the system installer, which asks to confirm.
++///
++/// Builds without the defines (local builds, upstream) do nothing.
++class BuilderUpdateService with WidgetsBindingObserver {
++  static const String _buildId = String.fromEnvironment('BUILDER_BUILD_ID');
++  static const String _feedBase = String.fromEnvironment('BUILDER_UPDATE_BASE');
++  static const Duration _startupDelay = Duration(seconds: 10);
++  static const Duration _recheckInterval = Duration(hours: 6);
++  static const MethodChannel _android = MethodChannel(
++    'meshcore_open/builder_update',
++  );
++
++  final GlobalKey<NavigatorState> navigatorKey;
++  Timer? _timer;
++  bool _busy = false;
++  int? _declinedBuild;
++
++  /// Android: the user was sent to allow installs from this app; offer the
++  /// update again when they come back.
++  bool _awaitingInstallPermission = false;
++
++  BuilderUpdateService(this.navigatorKey);
++
++  static String? get _feedName {
++    if (kIsWeb || _buildId.isEmpty || _feedBase.isEmpty) return null;
++    if (Platform.isWindows) return 'windows-update.json';
++    if (Platform.isAndroid) return 'android-update.json';
++    if (Platform.isLinux &&
++        (Platform.environment['APPIMAGE'] ?? '').isNotEmpty) {
++      return 'linux-update.json';
++    }
++    return null;
++  }
++
++  void start() {
++    if (_feedName == null) return;
++    WidgetsBinding.instance.addObserver(this);
++    _timer = Timer(_startupDelay, () {
++      unawaited(_check());
++      _timer = Timer.periodic(_recheckInterval, (_) => unawaited(_check()));
++    });
++  }
++
++  void dispose() {
++    _timer?.cancel();
++    WidgetsBinding.instance.removeObserver(this);
++  }
++
++  @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    if (state == AppLifecycleState.resumed && _awaitingInstallPermission) {
++      _awaitingInstallPermission = false;
++      unawaited(_check());
++    }
++  }
++
++  Future<void> _check() async {
++    final feedName = _feedName;
++    if (_busy || feedName == null) return;
++    _busy = true;
++    try {
++      final current = int.tryParse(_buildId);
++      final res = await http
++          .get(Uri.parse('$_feedBase$feedName'))
++          .timeout(const Duration(seconds: 30));
++      if (res.statusCode != 200 || current == null) return;
++      final feed = jsonDecode(res.body) as Map<String, dynamic>;
++      final latest = int.tryParse('${feed['build']}');
++      final url = feed['url'] as String?;
++      final sha = (feed['sha256'] as String?)?.toLowerCase();
++      final version = '${feed['version'] ?? ''}';
++      if (latest == null || url == null || sha == null) return;
++      if (latest <= current || latest == _declinedBuild) return;
++
++      final file = await _download(url, sha, latest);
++      if (file == null) return;
++
++      final context = navigatorKey.currentContext;
++      if (context == null || !context.mounted) return;
++      final install = await showDialog<bool>(
++        context: context,
++        builder: (dialogContext) => AlertDialog(
++          title: const Text('Update ready'),
++          content: Text(
++            'MeshCore Open $version (build $latest) has been downloaded. '
++            '${Platform.isAndroid ? 'Install it now?' : 'Install it now? The app will close and reopen.'}',
++          ),
++          actions: [
++            TextButton(
++              onPressed: () => Navigator.pop(dialogContext, false),
++              child: const Text('Later'),
++            ),
++            FilledButton(
++              onPressed: () => Navigator.pop(dialogContext, true),
++              child: Text(
++                Platform.isAndroid ? 'Install' : 'Install and restart',
++              ),
++            ),
++          ],
++        ),
++      );
++      if (install != true) {
++        _declinedBuild = latest;
++        return;
++      }
++      await _install(file);
++    } catch (e) {
++      debugPrint('Builder update failed: $e');
++    } finally {
++      _busy = false;
++    }
++  }
++
++  Future<void> _install(File file) async {
++    if (Platform.isWindows) {
++      await Process.start(file.path, const [
++        '/VERYSILENT',
++        '/SUPPRESSMSGBOXES',
++        '/NORESTART',
++        '/CLOSEAPPLICATIONS',
++      ], mode: ProcessStartMode.detached);
++      exit(0);
++    }
++    if (Platform.isLinux) {
++      // Renaming over the running AppImage is safe: the mounted image keeps
++      // the old file until this process exits.
++      final target = Platform.environment['APPIMAGE']!;
++      await Process.run('chmod', ['755', file.path]);
++      await file.rename(target);
++      await Process.start(target, const [], mode: ProcessStartMode.detached);
++      exit(0);
++    }
++    if (Platform.isAndroid) {
++      final allowed = await _android.invokeMethod<bool>('canInstall') ?? false;
++      if (!allowed) {
++        _awaitingInstallPermission = true;
++        await _android.invokeMethod<void>('openInstallSettings');
++        return;
++      }
++      await _android.invokeMethod<void>('install', {'path': file.path});
++    }
++  }
++
++  /// Downloads the update (or reuses an earlier download) and returns it only
++  /// when its SHA-256 matches the feed. On Linux it is written beside the
++  /// running AppImage so the final rename stays on one filesystem.
++  Future<File?> _download(String url, String sha, int build) async {
++    final File file;
++    if (Platform.isLinux) {
++      final target = File(Platform.environment['APPIMAGE']!);
++      file = File(
++        '${target.parent.path}/.${_basename(target.path)}.update-$build',
++      );
++    } else {
++      final dir = Directory(
++        '${(await getTemporaryDirectory()).path}${Platform.pathSeparator}builder_updates',
++      );
++      await dir.create(recursive: true);
++      // Drop downloads of older builds.
++      await for (final old in dir.list()) {
++        if (!old.path.contains('-$build.')) await old.delete();
++      }
++      final ext = Platform.isAndroid ? 'apk' : 'exe';
++      file = File(
++        '${dir.path}${Platform.pathSeparator}MeshcoreOpen-update-$build.$ext',
++      );
++    }
++    if (await file.exists() && await _sha256(file) == sha) return file;
++
++    final client = http.Client();
++    try {
++      final res = await client.send(http.Request('GET', Uri.parse(url)));
++      if (res.statusCode != 200) return null;
++      await res.stream.pipe(file.openWrite());
++    } finally {
++      client.close();
++    }
++    if (await _sha256(file) == sha) return file;
++    await file.delete();
++    debugPrint('Builder update: checksum mismatch, download discarded');
++    return null;
++  }
++
++  static String _basename(String path) => path.split('/').last;
++
++  static Future<String> _sha256(File file) async =>
++      (await sha256.bind(file.openRead()).first).toString();
++}
+-- 
+2.56.1
+
