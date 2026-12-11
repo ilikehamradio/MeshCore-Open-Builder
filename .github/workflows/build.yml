@@ -209,8 +209,14 @@ jobs:
           gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=${{ needs.prepare.outputs.tag }}" \
             -H "Accept: application/vnd.github.raw" > .upstream-pubspec/pubspec.yaml
 
-      # Pinned to the version upstream builds Windows with: later v2 releases
-      # call unzip, which windows-latest's Git Bash doesn't have.
+      # flutter-action unpacks the SDK with unzip, which the windows-latest
+      # image stopped shipping (Dec 2026; upstream's Windows build broke too).
+      - name: Install unzip
+        run: |
+          command -v unzip || choco install unzip -y --no-progress
+          unzip -v | head -n1
+
+      # Same flutter-action release upstream builds Windows with.
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
