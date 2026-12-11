@@ -26,16 +26,16 @@ set -euo pipefail
 # Optional env overrides:
 #   GITHUB_REPO=zjs81/meshcore-open
 #   UPSTREAM_TAG=BETA-99.0.0                       # pin upstream git tag
-#   APPLICATION_ID=com.meshcore.meshcore_open.nonag
-#   APP_LABEL="MeshCore Open (No-Nag)"
+#   APPLICATION_ID=com.meshcore.meshcore_open.alt
+#   APP_LABEL="MeshCore Open"
 #   ANDROID_AUTO=true                              # match upstream's release APK
 #   OUTPUT_APK=MeshcoreOpen-<version>-arm64-v8a.apk
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITHUB_REPO="${GITHUB_REPO:-zjs81/meshcore-open}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-}"
-APPLICATION_ID="${APPLICATION_ID:-com.meshcore.meshcore_open.nonag}"
-APP_LABEL="${APP_LABEL:-MeshCore Open (No-Nag)}"
+APPLICATION_ID="${APPLICATION_ID:-com.meshcore.meshcore_open.alt}"
+APP_LABEL="${APP_LABEL:-MeshCore Open}"
 ANDROID_AUTO="${ANDROID_AUTO:-true}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.build-apk}"

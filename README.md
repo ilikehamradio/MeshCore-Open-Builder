@@ -18,8 +18,8 @@ A GitHub Action polls upstream hourly and publishes a release per upstream tag:
 
 In Obtainium: **Add App** → `https://github.com/ilikehamradio/MeshCore-Open-Builder`.
 
-The APK uses package `com.meshcore.meshcore_open.nonag` and label
-"MeshCore Open (No-Nag)", so it installs **alongside** the official app
+The APK uses package `com.meshcore.meshcore_open.alt` (label
+"MeshCore Open"), so it installs **alongside** the official app
 (which is signed with a different key). Settings don't carry over from the
 official app; the radio keeps its own contacts/channels.
 
