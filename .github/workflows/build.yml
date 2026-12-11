@@ -2,10 +2,20 @@ name: Build MeshCore Open (AppImage + APK)
 
 # Triggers:
 #   - workflow_dispatch: Actions → Run workflow (always builds both)
+#   - push to master touching patches/ or the build scripts: rebuild both for the
+#     current upstream tag so feature changes ship without waiting for upstream
 #   - schedule: poll zjs81/meshcore-open for a new release tag. Builds whatever
 #     asset our matching release is missing (AppImage and/or APK). GitHub has
 #     no cross-repo "on release" event, so hourly cron is how we notice.
 on:
+  push:
+    branches: [master]
+    paths:
+      - "patches/**"
+      - "apply-patches.sh"
+      - "build-apk.sh"
+      - "build-appimage.sh"
+      - "strip_nags.py"
   schedule:
     - cron: "15 * * * *"
   workflow_dispatch:
@@ -40,10 +50,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.upstream.outputs.tag }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
             echo "need_appimage=true" >> "$GITHUB_OUTPUT"
             echo "need_apk=true" >> "$GITHUB_OUTPUT"
-            echo "Manual run; building everything for $TAG."
+            echo "${{ github.event_name }} run; building everything for $TAG."
             exit 0
           fi
           assets=$(gh release view "$TAG" --repo "${{ github.repository }}" \
@@ -183,7 +193,9 @@ jobs:
           shopt -s nullglob
           files=(dist/*)
           ls -l "${files[@]}"
-          notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed.
+          notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed, plus extra features:
+
+          - **Channel message menu:** *Message privately* opens a DM with the sender (adding them to contacts first if needed); *Add to contacts* saves the sender, offering to replace a contact when the list is full.
 
           - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
           - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open\` (uninstall the official app first; different signing key). Track updates with Obtainium: add \`https://github.com/$REPO\`."

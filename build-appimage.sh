@@ -9,7 +9,8 @@ set -euo pipefail
 #
 # Builds from upstream MeshCore Open source (not a prebuilt zip):
 #   1. Clone GITHUB_REPO @ UPSTREAM_TAG (or latest release tag)
-#   2. strip_nags.py patch-sources (shop banner + map contribute prompt)
+#   2. strip_nags.py patch-sources (shop banner + map contribute prompt),
+#      then apply feature patches from patches/ (see apply-patches.sh)
 #   3. flutter build linux --release
 #   4. Bundle onnxruntime if missing, package AppImage
 #
@@ -45,6 +46,8 @@ ONNXRUNTIME_VERSION="${ONNXRUNTIME_VERSION:-}"
 SKIP_DEP_VERIFY="${SKIP_DEP_VERIFY:-0}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
+# shellcheck source=apply-patches.sh
+source "${SCRIPT_DIR}/apply-patches.sh"
 
 APPDIR="${SCRIPT_DIR}/${APP_NAME}.AppDir"
 APPIMAGE_TOOL="${SCRIPT_DIR}/appimagetool-${ARCH}.AppImage"
@@ -85,7 +88,7 @@ cleanup_workspace() {
   shopt -s dotglob nullglob
   for path in "${SCRIPT_DIR}"/*; do
     case "$(basename "${path}")" in
-      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
+      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|apply-patches.sh|patches|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
         continue
         ;;
     esac
@@ -416,6 +419,7 @@ build_from_patched_source() {
 
   echo "Stripping shop banner + map contribute prompt from sources..."
   python3 "${STRIP_NAGS_PY}" patch-sources "${src_dir}"
+  apply_feature_patches "${src_dir}"
 
   (
     cd "${src_dir}"

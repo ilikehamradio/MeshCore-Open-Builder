@@ -8,7 +8,8 @@ set -euo pipefail
 # Builds a nag-stripped MeshCore Open Android APK from upstream source,
 # suitable for tracking with Obtainium (https://obtainium.imranr.dev):
 #   1. Clone GITHUB_REPO @ UPSTREAM_TAG (or latest release tag)
-#   2. strip_nags.py patch-sources (shop banner + map contribute prompt)
+#   2. strip_nags.py patch-sources (shop banner + map contribute prompt),
+#      then apply feature patches from patches/ (see apply-patches.sh)
 #   3. Optionally override applicationId/label (defaults match upstream)
 #   4. flutter build apk --release, signed with OUR stable release key
 #
@@ -39,6 +40,8 @@ APP_LABEL="${APP_LABEL:-MeshCore Open}"
 ANDROID_AUTO="${ANDROID_AUTO:-true}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.build-apk}"
+# shellcheck source=apply-patches.sh
+source "${SCRIPT_DIR}/apply-patches.sh"
 
 resolve_tag() {
   if [[ -n "${UPSTREAM_TAG}" ]]; then
@@ -109,6 +112,7 @@ main() {
   git clone --depth 1 --branch "${tag}" "https://github.com/${GITHUB_REPO}.git" "${src_dir}"
 
   python3 -I "${STRIP_NAGS_PY}" patch-sources "${src_dir}"
+  apply_feature_patches "${src_dir}"
   rebrand_android "${src_dir}/android"
   setup_signing "${src_dir}/android"
 
