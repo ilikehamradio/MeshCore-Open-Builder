@@ -4,19 +4,20 @@ Date: Fri, 11 Dec 2026 09:44:02 -0500
 Subject: [PATCH] Add Message privately and Add to contacts to channel message
  menu
 
+Includes review fixes from 779cf6e (saved/heard namesake picker, stored-key dedupe).
+
 ---
- lib/helpers/channel_sender_contact.dart | 336 ++++++++++++++++++++++++
- lib/l10n/app_en.arb                     |  61 +++++
- lib/screens/channel_chat_screen.dart    |  35 ++-
- 3 files changed, 431 insertions(+), 1 deletion(-)
- create mode 100644 lib/helpers/channel_sender_contact.dart
+ lib/helpers/channel_sender_contact.dart | 349 ++++++++++++++++++++++++++++++++
+ lib/l10n/app_en.arb                     |  61 ++++++
+ lib/screens/channel_chat_screen.dart    |  35 +++-
+ 3 files changed, 444 insertions(+), 1 deletion(-)
 
 diff --git a/lib/helpers/channel_sender_contact.dart b/lib/helpers/channel_sender_contact.dart
 new file mode 100644
-index 00000000..e14f190c
+index 00000000..f9baf97c
 --- /dev/null
 +++ b/lib/helpers/channel_sender_contact.dart
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,349 @@
 +import 'package:flutter/material.dart';
 +import 'package:provider/provider.dart';
 +
@@ -49,6 +50,12 @@ index 00000000..e14f190c
 +  const SenderMatches({required this.saved, required this.heard});
 +
 +  bool get isEmpty => saved.isEmpty && heard.isEmpty;
++
++  /// Every candidate, saved first. Keys are distinct.
++  List<Contact> get all => [...saved, ...heard];
++
++  bool isSaved(Contact contact) =>
++      saved.any((c) => c.publicKeyHex == contact.publicKeyHex);
 +}
 +
 +SenderMatches matchChannelSender({
@@ -65,10 +72,13 @@ index 00000000..e14f190c
 +      c.name.trim().toLowerCase() == name;
 +
 +  final saved = contacts.where(matches).toList();
-+  final savedKeys = {for (final c in saved) c.publicKeyHex};
++  // Every stored key, not just the name-matched ones: a cached advert can
++  // carry an older name than the stored contact, and must not be offered as
++  // a new contact.
++  final storedKeys = {for (final c in contacts) c.publicKeyHex};
 +  final heard =
 +      discovered
-+          .where((c) => matches(c) && !savedKeys.contains(c.publicKeyHex))
++          .where((c) => matches(c) && !storedKeys.contains(c.publicKeyHex))
 +          .toList()
 +        ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
 +  return SenderMatches(saved: saved, heard: heard);
@@ -88,6 +98,10 @@ index 00000000..e14f190c
 +
 +/// "Message privately" from a channel message: opens the DM with the sender,
 +/// first adding them to contacts when they are only known from an advert.
++///
++/// Every node sharing the sender's name is a candidate, saved or heard: the
++/// channel packet does not say which key sent it, so the user picks whenever
++/// there is more than one.
 +Future<void> startPrivateMessageWithSender(
 +  BuildContext context,
 +  String senderName,
@@ -95,21 +109,23 @@ index 00000000..e14f190c
 +  final connector = context.read<MeshCoreConnector>();
 +  final l10n = context.l10n;
 +  final matches = _matchesFor(connector, senderName);
++  final options = matches.all;
 +
-+  if (matches.saved.isNotEmpty) {
-+    final contact = matches.saved.length == 1
-+        ? matches.saved.first
-+        : await _pickSender(context, senderName, matches.saved);
-+    if (contact == null || !context.mounted) return;
-+    _openChat(context, connector, contact);
-+    return;
-+  }
-+
-+  if (matches.heard.isEmpty) {
++  if (options.isEmpty) {
 +    showDismissibleSnackBar(
 +      context,
 +      content: Text(l10n.chat_senderNotHeard(senderName)),
 +    );
++    return;
++  }
++
++  final contact = options.length == 1
++      ? options.first
++      : await _pickSender(context, senderName, options);
++  if (contact == null || !context.mounted) return;
++
++  if (matches.isSaved(contact)) {
++    _openChat(context, connector, contact);
 +    return;
 +  }
 +
@@ -125,17 +141,15 @@ index 00000000..e14f190c
 +  final added = await addChannelSenderToContacts(
 +    context,
 +    senderName,
-+    candidates: matches.heard,
++    candidates: [contact],
 +  );
 +  if (added == null || !context.mounted) return;
 +  _openChat(context, connector, added);
 +}
 +
 +/// Whether [senderName] matches a heard node that is not yet a contact.
-+bool canAddChannelSender(MeshCoreConnector connector, String senderName) {
-+  final matches = _matchesFor(connector, senderName);
-+  return matches.saved.isEmpty && matches.heard.isNotEmpty;
-+}
++bool canAddChannelSender(MeshCoreConnector connector, String senderName) =>
++    _matchesFor(connector, senderName).heard.isNotEmpty;
 +
 +/// Adds the node that sent as [senderName] to the radio's contacts. When the
 +/// contact table is full, offers to replace an existing contact. Returns the
@@ -485,6 +499,3 @@ index 8a95dfbe..eaabe886 100644
                ListTile(
                  leading: const Icon(Icons.checklist),
                  title: Text(context.l10n.chat_selectMessages),
--- 
-2.56.1
-
