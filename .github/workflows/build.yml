@@ -270,9 +270,7 @@ jobs:
           shopt -s nullglob
           files=(dist/*)
           ls -l "${files[@]}"
-          notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed, plus extra features:
-
-          - **Channel message menu:** *Message privately* opens a DM with the sender (adding them to contacts first if needed); *Add to contacts* saves the sender, offering to replace a contact when the list is full.
+          notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed.
 
           All three check this repo for newer builds and offer to install them from inside the app (Android shows its usual install confirmation).
 

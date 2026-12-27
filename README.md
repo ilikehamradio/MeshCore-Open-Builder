@@ -7,14 +7,10 @@ source with the promo nags stripped:
 - DNS-driven banner loader
 - Network-map "contribute" opt-in prompt (upload defaults to off)
 
-and with extra features from [`patches/`](patches/):
+and with an [in-app updater](#in-app-updates) from [`patches/`](patches/).
 
-- Channel message menu (long-press / right-click): **Message privately** opens a
-  DM with the sender, adding them to contacts first if they're only known from
-  an advert; **Add to contacts** saves the sender and, when the radio's contact
-  list is full, offers to replace one (least recently active first, favorites
-  excluded, chat history kept). Proposed upstream as
-  [zjs81/meshcore-open#794](https://github.com/zjs81/meshcore-open/pull/794).
+The channel message menu's **Message privately** and **Add to contacts** started
+here and are part of MeshCore Open itself since BETA-99.0.6.
 
 A GitHub Action polls upstream hourly and publishes a release per upstream tag.
 Pushing a change to `patches/` or the build scripts rebuilds the current tag.

@@ -1,6 +1,6 @@
-From f9a9c03285a475f2017e4422b2d24f52fc081042 Mon Sep 17 00:00:00 2001
-From: I Like Ham Radio <240007647+ilikehamradio@users.noreply.github.com>
-Date: Fri, 11 Dec 2026 10:17:45 -0500
+From 6e3e25ece52072c9784eef68326d40ac41c0f181 Mon Sep 17 00:00:00 2001
+From: ilikehamradio <240007647+ilikehamradio@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 19:52:46 +0000
 Subject: [PATCH] MeshCore-Open-Builder self-update (Windows, Linux AppImage,
  Android)
 
@@ -9,9 +9,9 @@ Subject: [PATCH] MeshCore-Open-Builder self-update (Windows, Linux AppImage,
  .../meshcore_open/BuilderUpdateInstaller.kt   |  70 ++++++
  .../meshcore/meshcore_open/MainActivity.kt    |   1 +
  .../src/main/res/xml/builder_update_paths.xml |   5 +
- lib/main.dart                                 |   7 +
+ lib/main.dart                                 |   6 +
  lib/services/builder_update_service.dart      | 211 ++++++++++++++++++
- 6 files changed, 305 insertions(+)
+ 6 files changed, 304 insertions(+)
  create mode 100644 android/app/src/main/kotlin/com/meshcore/meshcore_open/BuilderUpdateInstaller.kt
  create mode 100644 android/app/src/main/res/xml/builder_update_paths.xml
  create mode 100644 lib/services/builder_update_service.dart
@@ -145,7 +145,7 @@ index 00000000..9ca7e2c2
 +    <cache-path name="builder_updates" path="builder_updates/" />
 +</paths>
 diff --git a/lib/main.dart b/lib/main.dart
-index ac75872b..ebbe710c 100644
+index fec6f405..a9927b2e 100644
 --- a/lib/main.dart
 +++ b/lib/main.dart
 @@ -21,6 +21,7 @@ import 'helpers/message_url_image_helper.dart';
@@ -156,18 +156,17 @@ index ac75872b..ebbe710c 100644
  import 'services/image_codec_service.dart';
  import 'services/image_codec_settings_store.dart';
  import 'services/mcoimg/mcoimg_message_store.dart';
-@@ -494,6 +495,10 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
- 
-   // Chosen once: the settings Consumer below rebuilds MaterialApp, and a new
-   // home there would replace the route the user is on.
+@@ -485,6 +486,9 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+   Timer? _imageSweepTimer;
+   final ActivityReattach _activityReattach = ActivityReattach();
+   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 +  late final BuilderUpdateService _builderUpdates = BuilderUpdateService(
 +    _navigatorKey,
 +  );
-+
-   late final Widget _home = widget.connector.hasRadioData
-       ? const ChannelsScreen()
-       : const ConnectScreen();
-@@ -503,6 +508,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+   late final NotificationNavigator _notificationNavigator =
+       NotificationNavigator(
+         navigatorKey: _navigatorKey,
+@@ -503,6 +507,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
      super.initState();
      WidgetsBinding.instance.addObserver(this);
      _notificationNavigator.attach();
@@ -175,7 +174,7 @@ index ac75872b..ebbe710c 100644
      _imageSweepTimer = Timer.periodic(
        _kImageSweepInterval,
        (_) => widget.imageReassembler.evictExpired(),
-@@ -512,6 +518,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
+@@ -512,6 +517,7 @@ class _MeshCoreAppState extends State<MeshCoreApp> with WidgetsBindingObserver {
    @override
    void dispose() {
      _notificationNavigator.dispose();
