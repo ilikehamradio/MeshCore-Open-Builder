@@ -1,5 +1,10 @@
 # MeshCore Open Builder
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ilikehamradio/MeshCore-Open-Builder"><img src="docs/get-it-on-obtainium.png" height="60" alt="Get it on Obtainium"></a>
+
+On Android, with [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest) installed, tap the button. If you
+have the official app, [uninstall it first](#android--obtainium).
+
 Builds [MeshCore Open](https://github.com/zjs81/meshcore-open) from upstream
 source with the promo nags stripped:
 
@@ -23,7 +28,7 @@ Pushing a change to `patches/` or the build scripts rebuilds the current tag.
 
 ## Android + Obtainium
 
-In Obtainium: **Add App** → `https://github.com/ilikehamradio/MeshCore-Open-Builder`.
+Tap the button at the top, or in Obtainium: **Add App** → `https://github.com/ilikehamradio/MeshCore-Open-Builder`.
 
 The APK uses the official package `com.meshcore.meshcore_open` and label
 "MeshCore Open", but is signed with a different key, so the official app must
