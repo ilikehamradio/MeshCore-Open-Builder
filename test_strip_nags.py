@@ -7,6 +7,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import strip_nags
 
@@ -100,6 +101,46 @@ class StripNagsSourceTests(unittest.TestCase):
                 settings_text,
             )
 
+
+    def test_patched_sources_keep_lf_even_with_windows_newline_defaults(self) -> None:
+        # git clone disables autocrlf, but Python's default text writes can still
+        # convert LF to CRLF on Windows before git apply reads the source.
+        sources = {
+            "lib/screens/connect_screen.dart":
+                "bottomNavigationBar: const GetNodeBanner(),\n",
+            "lib/widgets/get_node_banner.dart": "class GetNodeBanner {}\n",
+            "lib/services/node_banner_service.dart":
+                "Future<NodeBannerConfig?> load() async {\n  return null;\n}\n",
+            "lib/widgets/network_map_opt_in_dialog.dart":
+                "Future<void> maybeShowNetworkMapOptInDialog(BuildContext context) async {\n}\n",
+            "lib/models/app_settings.dart":
+                "this.networkMapPromptShown = false,\n",
+        }
+        original_write_text = Path.write_text
+
+        def windows_write_text(path, data, encoding=None, errors=None, newline=None):
+            return original_write_text(
+                path, data, encoding=encoding, errors=errors,
+                newline="\r\n" if newline is None else newline,
+            )
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative, source in sources.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(source.encode("utf-8"))
+
+            with patch.object(Path, "write_text", windows_write_text):
+                stats = strip_nags.patch_upstream_sources(root)
+
+            self.assertTrue(stats["app_settings_defaults"])
+            for relative, source in sources.items():
+                with self.subTest(source=relative):
+                    data = (root / relative).read_bytes()
+                    self.assertNotEqual(data, source.encode("utf-8"))
+                    self.assertNotIn(b"\r", data)
+                    self.assertTrue(data.endswith(b"\n"))
 
     def test_patch_upstream_sources_removes_banner_from_connect_screen(self) -> None:
         # Arrange

@@ -263,6 +263,11 @@ jobs:
             choco install innosetup -y --no-progress
           fi
 
+      - name: Test source rewriting on Windows
+        run: |
+          py="$(command -v python3 || command -v python)"
+          "$py" test_strip_nags.py
+
       - name: Build Windows installer from patched upstream source
         env:
           UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}

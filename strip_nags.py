@@ -72,6 +72,7 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
     """Patch MeshCore Open Dart sources before `flutter build`."""
     root = source_root
     stats: dict[str, bool] = {}
+    # Keep rewritten sources LF on every OS: feature patches use LF context.
 
     # The "get a node" shop banner has lived on different launch screens
     # across upstream releases (scanner_screen, later connect_screen).
@@ -92,11 +93,11 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
             )
         stats[screen] = patched != text
         if stats[screen]:
-            path.write_text(patched, encoding="utf-8")
+            path.write_text(patched, encoding="utf-8", newline="\n")
 
     banner_widget = root / "lib" / "widgets" / "get_node_banner.dart"
     if banner_widget.is_file():
-        banner_widget.write_text(GET_NODE_BANNER_STUB, encoding="utf-8")
+        banner_widget.write_text(GET_NODE_BANNER_STUB, encoding="utf-8", newline="\n")
         stats["get_node_banner"] = True
     else:
         stats["get_node_banner"] = False
@@ -114,7 +115,7 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
                 "  Future<NodeBannerConfig?> _loadOriginalDisabled() async {",
                 1,
             )
-            banner_service.write_text(text, encoding="utf-8")
+            banner_service.write_text(text, encoding="utf-8", newline="\n")
             stats["node_banner_service"] = True
         else:
             stats["node_banner_service"] = "meshcore-open-builder: strip banner" in text
@@ -133,7 +134,7 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
                 marker + "\n  return; // meshcore-open-builder: no map upload prompt",
                 1,
             )
-            opt_in.write_text(text, encoding="utf-8")
+            opt_in.write_text(text, encoding="utf-8", newline="\n")
             stats["network_map_opt_in_dialog"] = True
         else:
             stats["network_map_opt_in_dialog"] = (
@@ -155,7 +156,7 @@ def patch_upstream_sources(source_root: Path) -> dict[str, bool]:
         )
         stats["app_settings_defaults"] = patched != text
         if stats["app_settings_defaults"]:
-            settings_model.write_text(patched, encoding="utf-8")
+            settings_model.write_text(patched, encoding="utf-8", newline="\n")
     else:
         stats["app_settings_defaults"] = False
 
