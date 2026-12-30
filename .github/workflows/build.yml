@@ -70,8 +70,41 @@ jobs:
           echo "need_windows=$need_windows" >> "$GITHUB_OUTPUT"
           echo "$TAG: need_appimage=$need_appimage need_apk=$need_apk need_windows=$need_windows"
 
-  appimage:
+  theme-tests:
     needs: prepare
+    if: >-
+      needs.prepare.outputs.need_appimage == 'true' ||
+      needs.prepare.outputs.need_apk == 'true' ||
+      needs.prepare.outputs.need_windows == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare patched upstream source
+        env:
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          git clone --depth 1 --branch "$UPSTREAM_TAG" https://github.com/zjs81/meshcore-open.git .upstream-src
+          python3 test_strip_nags.py
+          python3 strip_nags.py patch-sources .upstream-src
+          bash apply-patches.sh .upstream-src
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: .upstream-src/pubspec.yaml
+          cache: true
+
+      - name: Test manual theme selection and preferences
+        working-directory: .upstream-src
+        run: |
+          flutter pub get
+          flutter test test/services/holiday_auto_switch_test.dart \
+            test/models/holiday_themes_test.dart \
+            test/screens/themes_screen_test.dart
+
+  appimage:
+    needs: [prepare, theme-tests]
     if: needs.prepare.outputs.need_appimage == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -125,7 +158,7 @@ jobs:
           retention-days: 3
 
   android:
-    needs: prepare
+    needs: [prepare, theme-tests]
     if: needs.prepare.outputs.need_apk == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -187,7 +220,7 @@ jobs:
           retention-days: 3
 
   windows:
-    needs: prepare
+    needs: [prepare, theme-tests]
     if: needs.prepare.outputs.need_windows == 'true'
     runs-on: windows-latest
     defaults:

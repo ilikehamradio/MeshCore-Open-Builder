@@ -1,0 +1,709 @@
+diff --git a/documentation/themes.md b/documentation/themes.md
+index 68eb530..2583e62 100644
+--- a/documentation/themes.md
++++ b/documentation/themes.md
+@@ -34,31 +34,15 @@ Preset menus offer **Customize a copy** (opens the editor on a copy under "My th
+ 
+ ### Holidays
+ 
+-Halloween, Thanksgiving, Christmas, and New Year's themes, each with its own colors, chat background picture, tab and send icons, and map markers. You can pick one at any time, like any other theme. This section also holds the **Switch automatically** toggle; see [Automatic holiday themes](#automatic-holiday-themes).
++Halloween, Thanksgiving, Christmas, and New Year's themes, each with its own colors, chat background picture, tab and send icons, and map markers. You can pick one at any time, like any other theme. Holiday themes are manual choices only.
+ 
+ On web, these pictures, and JPEG XL pictures in themes made on other devices, show only in browsers that can display JPEG XL, such as Chrome 155, Firefox 158 and Safari 17 or later. Other browsers, such as Edge, show the default icons and no background picture, and drop the background picture of such themes when importing them.
+ 
+-## Automatic Holiday Themes
++## Manual Holiday Themes
+ 
+-**Switch automatically** is **on by default**, including for people who already chose a theme before updating. While it is on, each holiday's theme is shown in place of your own theme from **17 days before the holiday until the end of the holiday itself**:
+-
+-| Holiday | Date | Automatic theme starts |
+-|---|---|---|
+-| Halloween | October 31 | October 14 |
+-| Thanksgiving | Fourth Thursday of November (US) | 17 days before (Nov 5–11, depending on the year) |
+-| Christmas | December 25 | December 8 |
+-| New Year's | January 1 | December 15 |
+-
+-When windows overlap, the nearest upcoming holiday wins. A holiday keeps its theme through its own day, and the next holiday takes over the day after (for example, Christmas runs through December 25 and New Year's from December 26). Dates use the device's local calendar, and the app checks for a date change at midnight (and at least hourly), so the theme switches without restarting.
+-
+-Your own choice is never changed: the holiday theme only covers it. When the window ends, your theme comes back by itself. While a holiday theme is on automatically, the Themes screen shows a note ("… theme is on automatically. Your own theme comes back after the holiday.") and tags that holiday's tile **On automatically**.
+-
+-### Keeping your own theme
+-
+-- **For the current holiday only**: pick any theme, or tap System / Light / Dark in App Settings. Your choice sticks for the rest of that holiday; the next holiday switches automatically again.
+-- **For all holidays**: turn off **Switch automatically** on the Themes screen. Your own theme returns immediately.
+-
+-Turning **Switch automatically** back on also forgets an earlier "for this holiday only" choice, so the current holiday's theme shows again. Picking the holiday theme that is already on automatically doesn't change your saved theme, so your own theme still comes back after the holiday.
++The stock theme is the default. A selected theme stays active until you select
++another one, regardless of date or app updates. Previously automatic holiday
++overlays are ignored; your saved theme is preserved.
+ 
+ ## Creating and Editing a Theme
+ 
+diff --git a/lib/main.dart b/lib/main.dart
+index fec6f40..6ad374e 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -101,8 +101,6 @@ void main() async {
+   // `appSettingsService.settings`, so this cannot stay where it used to be
+   // (after the constructions) without those two starting out wrong.
+   await appSettingsService.loadSettings();
+-  // Re-check the automatic holiday theme when the date changes.
+-  appSettingsService.startDateWatch();
+   // Undo a review-mode session the app was killed in before it could exit.
+   await endReviewModeSession(appSettingsService);
+   final chatBackgroundService = ChatBackgroundService(appSettingsService);
+diff --git a/lib/models/app_settings.dart b/lib/models/app_settings.dart
+index eab79e9..b3e972b 100644
+--- a/lib/models/app_settings.dart
++++ b/lib/models/app_settings.dart
+@@ -173,14 +173,6 @@ class AppSettings {
+   /// Play a short animation for holiday greetings ("Happy Halloween", ...).
+   final bool holidayAnimationsEnabled;
+ 
+-  /// Show each holiday's theme automatically in the days before it (see
+-  /// `activeHolidayFor`), without changing [activeThemeId].
+-  final bool holidayAutoSwitch;
+-
+-  /// Occurrence key (`ActiveHoliday.occurrenceKey`) of the holiday whose
+-  /// automatic theme the user overrode by picking a theme themselves. Only
+-  /// that occurrence is skipped; the next holiday switches again.
+-  final String? holidayThemeDismissed;
+   final String? languageOverride; // null = system default
+   final bool appDebugLogEnabled;
+   final Map<String, String> batteryChemistryByDeviceId;
+@@ -339,8 +331,6 @@ class AppSettings {
+     this.customThemes = const [],
+     this.activeThemeId,
+     this.holidayAnimationsEnabled = true,
+-    this.holidayAutoSwitch = true,
+-    this.holidayThemeDismissed,
+     this.languageOverride,
+     this.appDebugLogEnabled = false,
+     Map<String, String>? batteryChemistryByDeviceId,
+@@ -454,8 +444,9 @@ class AppSettings {
+       'custom_themes': customThemes.map((t) => t.toJson()).toList(),
+       'active_theme_id': activeThemeId,
+       'holiday_animations_enabled': holidayAnimationsEnabled,
+-      'holiday_auto_switch': holidayAutoSwitch,
+-      'holiday_theme_dismissed': holidayThemeDismissed,
++      // Keep the legacy keys disabled for compatibility with older builds.
++      'holiday_auto_switch': false,
++      'holiday_theme_dismissed': null,
+       'language_override': languageOverride,
+       'app_debug_log_enabled': appDebugLogEnabled,
+       'battery_chemistry_by_device_id': batteryChemistryByDeviceId,
+@@ -624,8 +615,6 @@ class AppSettings {
+       activeThemeId: json['active_theme_id'] as String?,
+       holidayAnimationsEnabled:
+           json['holiday_animations_enabled'] as bool? ?? true,
+-      holidayAutoSwitch: json['holiday_auto_switch'] as bool? ?? true,
+-      holidayThemeDismissed: json['holiday_theme_dismissed'] as String?,
+       languageOverride: json['language_override'] as String?,
+       appDebugLogEnabled: json['app_debug_log_enabled'] as bool? ?? false,
+       batteryChemistryByDeviceId:
+@@ -791,8 +780,6 @@ class AppSettings {
+     List<CustomTheme>? customThemes,
+     Object? activeThemeId = _unset,
+     bool? holidayAnimationsEnabled,
+-    bool? holidayAutoSwitch,
+-    Object? holidayThemeDismissed = _unset,
+     Object? languageOverride = _unset,
+     bool? appDebugLogEnabled,
+     Map<String, String>? batteryChemistryByDeviceId,
+@@ -900,10 +887,6 @@ class AppSettings {
+           : activeThemeId as String?,
+       holidayAnimationsEnabled:
+           holidayAnimationsEnabled ?? this.holidayAnimationsEnabled,
+-      holidayAutoSwitch: holidayAutoSwitch ?? this.holidayAutoSwitch,
+-      holidayThemeDismissed: holidayThemeDismissed == _unset
+-          ? this.holidayThemeDismissed
+-          : holidayThemeDismissed as String?,
+       languageOverride: languageOverride == _unset
+           ? this.languageOverride
+           : languageOverride as String?,
+diff --git a/lib/screens/themes_screen.dart b/lib/screens/themes_screen.dart
+index f7caf8a..79ed0c8 100644
+--- a/lib/screens/themes_screen.dart
++++ b/lib/screens/themes_screen.dart
+@@ -24,9 +24,7 @@ class ThemesScreen extends StatelessWidget {
+   Widget build(BuildContext context) {
+     final l10n = context.l10n;
+     final settingsService = context.watch<AppSettingsService>();
+-    // The theme actually showing, which may be an automatic holiday theme.
+     final activeId = settingsService.activeCustomTheme?.id;
+-    final autoHoliday = settingsService.autoHolidayTheme;
+     final myThemes = settingsService.settings.customThemes;
+ 
+     return Scaffold(
+@@ -106,31 +104,8 @@ class ThemesScreen extends StatelessWidget {
+             for (final preset in CustomTheme.presets)
+               _presetTile(context, settingsService, preset, activeId),
+             SectionHeader(l10n.themes_holidays),
+-            SwitchListTile(
+-              contentPadding: const EdgeInsets.symmetric(
+-                horizontal: 16,
+-                vertical: 4,
+-              ),
+-              secondary: const Icon(Icons.event_available_outlined, size: 24),
+-              title: Text(l10n.themes_holidayAutoSwitch),
+-              subtitle: Text(l10n.themes_holidayAutoSwitchSubtitle),
+-              value: settingsService.settings.holidayAutoSwitch,
+-              onChanged: settingsService.setHolidayAutoSwitch,
+-            ),
+-            if (autoHoliday != null)
+-              _AutoHolidayNote(
+-                l10n.themes_holidayAutoApplied(autoHoliday.name),
+-              ),
+             for (final preset in CustomTheme.holidayPresets)
+-              _presetTile(
+-                context,
+-                settingsService,
+-                preset,
+-                activeId,
+-                subtitle: preset.id == autoHoliday?.id
+-                    ? l10n.themes_holidayAutoAppliedTag
+-                    : null,
+-              ),
++              _presetTile(context, settingsService, preset, activeId),
+           ],
+         ),
+       ),
+@@ -141,13 +116,11 @@ class ThemesScreen extends StatelessWidget {
+     BuildContext context,
+     AppSettingsService settingsService,
+     CustomTheme preset,
+-    String? activeId, {
+-    String? subtitle,
+-  }) {
++    String? activeId,
++  ) {
+     final l10n = context.l10n;
+     return _ThemeTile(
+       name: preset.name,
+-      subtitle: subtitle,
+       background: preset.background,
+       accent: preset.accent,
+       preview: preset.icons.isEmpty
+@@ -416,37 +389,6 @@ class ThemesScreen extends StatelessWidget {
+   }
+ }
+ 
+-/// Explains that a holiday theme was switched on automatically and that the
+-/// user's own theme returns afterwards.
+-class _AutoHolidayNote extends StatelessWidget {
+-  final String text;
+-
+-  const _AutoHolidayNote(this.text);
+-
+-  @override
+-  Widget build(BuildContext context) {
+-    final scheme = Theme.of(context).colorScheme;
+-    return Padding(
+-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+-      child: Row(
+-        crossAxisAlignment: CrossAxisAlignment.start,
+-        children: [
+-          Icon(Icons.info_outline, size: 24, color: scheme.primary),
+-          const SizedBox(width: 12),
+-          Expanded(
+-            child: Text(
+-              text,
+-              style: Theme.of(
+-                context,
+-              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+-            ),
+-          ),
+-        ],
+-      ),
+-    );
+-  }
+-}
+-
+ class _ThemeTile extends StatelessWidget {
+   final String name;
+   final String? subtitle;
+diff --git a/lib/services/app_settings_service.dart b/lib/services/app_settings_service.dart
+index 33c3ee5..c65c0bd 100644
+--- a/lib/services/app_settings_service.dart
++++ b/lib/services/app_settings_service.dart
+@@ -1,4 +1,3 @@
+-import 'dart:async';
+ import 'dart:convert';
+ 
+ import 'package:flutter/foundation.dart';
+@@ -6,7 +5,6 @@ import 'package:flutter/foundation.dart';
+ import '../models/app_settings.dart';
+ import '../models/custom_theme.dart';
+ import '../models/send_attempt_plan.dart';
+-import '../models/holiday_schedule.dart';
+ import '../models/image_codec_support.dart';
+ import '../models/translation_support.dart';
+ 
+@@ -18,11 +16,8 @@ import '../helpers/cyr2lat.dart';
+ class AppSettingsService extends ChangeNotifier {
+   static const String _settingsKey = 'app_settings';
+ 
+-  /// [clock] supplies "now" for the holiday theme schedule; tests inject one.
+-  AppSettingsService({DateTime Function()? clock})
+-    : _clock = clock ?? DateTime.now;
+-
+-  final DateTime Function() _clock;
++  // Retain the clock argument for existing callers; themes are date-independent.
++  AppSettingsService({DateTime Function()? clock});
+ 
+   AppSettings _settings = AppSettings();
+ 
+@@ -83,14 +78,11 @@ class AppSettingsService extends ChangeNotifier {
+       _settings = AppSettings();
+       Cyr2Lat.setCharMap(_settings.cyr2latCharMap);
+     }
+-    _syncDateTimer();
+   }
+ 
+   Future<void> updateSettings(AppSettings newSettings) async {
+     _settings = newSettings;
+     Cyr2Lat.setCharMap(_settings.cyr2latCharMap);
+-    _lastAutoHolidayKey = autoHoliday?.occurrenceKey;
+-    _syncDateTimer();
+     notifyListeners();
+ 
+     final prefs = PrefsManager.instance;
+@@ -300,14 +292,9 @@ class AppSettingsService extends ChangeNotifier {
+   }
+ 
+   /// Picks a stock light/dark/system mode and leaves any custom theme.
+-  ///
+-  /// Counts as a manual choice: an automatically applied holiday theme is
+-  /// skipped for the rest of that holiday.
+   Future<void> setThemeMode(String value) async {
+     await updateSettings(
+-      _dismissAutoHoliday(
+-        _settings.copyWith(themeMode: value, activeThemeId: null),
+-      ),
++      _settings.copyWith(themeMode: value, activeThemeId: null),
+     );
+   }
+ 
+@@ -315,14 +302,8 @@ class AppSettingsService extends ChangeNotifier {
+     await updateSettings(_settings.copyWith(holidayAnimationsEnabled: value));
+   }
+ 
+-  /// The theme in use, or null for the stock theme: the automatic holiday
+-  /// theme while one applies ([autoHolidayTheme]), otherwise the user's own
+-  /// choice ([AppSettings.activeThemeId]).
+-  CustomTheme? get activeCustomTheme =>
+-      autoHolidayTheme ?? _themeById(_settings.activeThemeId);
+-
+-  /// The user's own chosen theme, ignoring any automatic holiday theme.
+-  CustomTheme? get chosenCustomTheme => _themeById(_settings.activeThemeId);
++  /// The explicitly selected theme, or null for the stock theme.
++  CustomTheme? get activeCustomTheme => _themeById(_settings.activeThemeId);
+ 
+   CustomTheme? _themeById(String? id) {
+     if (id == null) return null;
+@@ -330,120 +311,9 @@ class AppSettingsService extends ChangeNotifier {
+         _settings.customThemes.where((t) => t.id == id).firstOrNull;
+   }
+ 
+-  /// The holiday within its window today, if auto-switching is on and the
+-  /// user has not overridden this occurrence. Null otherwise.
+-  ActiveHoliday? get autoHoliday {
+-    if (!_settings.holidayAutoSwitch) return null;
+-    final holiday = activeHolidayFor(_clock());
+-    if (holiday == null) return null;
+-    if (_settings.holidayThemeDismissed == holiday.occurrenceKey) return null;
+-    // The user picked this holiday's theme themselves: nothing to override.
+-    if (_settings.activeThemeId == holiday.themeId) return null;
+-    return holiday;
+-  }
+-
+-  /// The holiday preset being applied automatically in place of the user's
+-  /// own theme, or null when none is.
+-  CustomTheme? get autoHolidayTheme {
+-    final holiday = autoHoliday;
+-    return holiday == null ? null : CustomTheme.presetById(holiday.themeId);
+-  }
+-
+-  /// Marks the automatically applied holiday (if any) as overridden for this
+-  /// occurrence, so a manual theme choice sticks until the holiday is over.
+-  AppSettings _dismissAutoHoliday(AppSettings next) {
+-    final holiday = autoHoliday;
+-    if (holiday == null) return next;
+-    return next.copyWith(holidayThemeDismissed: holiday.occurrenceKey);
+-  }
+-
+   /// Applies a custom or preset theme; null returns to the stock theme.
+-  ///
+-  /// Picking a theme while a holiday theme is applied automatically keeps
+-  /// the pick for the rest of that holiday. Picking the automatic holiday
+-  /// theme itself changes nothing, so the user's own theme still returns
+-  /// after the holiday.
+   Future<void> setActiveTheme(String? themeId) async {
+-    final holiday = autoHoliday;
+-    if (holiday != null && themeId == holiday.themeId) return;
+-    await updateSettings(
+-      _dismissAutoHoliday(_settings.copyWith(activeThemeId: themeId)),
+-    );
+-  }
+-
+-  /// Turns automatic holiday themes on or off. Turning it on also forgets an
+-  /// earlier override, so the current holiday's theme shows again.
+-  Future<void> setHolidayAutoSwitch(bool value) async {
+-    await updateSettings(
+-      _settings.copyWith(
+-        holidayAutoSwitch: value,
+-        holidayThemeDismissed: value ? null : _settings.holidayThemeDismissed,
+-      ),
+-    );
+-  }
+-
+-  // ---- date-change refresh --------------------------------------------------
+-  // The automatic holiday theme depends on the date. Once [startDateWatch] has
+-  // been called (the app does so at startup; tests normally don't), a timer
+-  // wakes at the next local midnight, or after an hour at most in case the
+-  // device slept through it, and tells listeners if the holiday theme
+-  // changed. It only runs while auto-switching is on.
+-
+-  static const Duration _maxDateCheckInterval = Duration(hours: 1);
+-
+-  Timer? _dateTimer;
+-  bool _dateWatchStarted = false;
+-  String? _lastAutoHolidayKey;
+-
+-  /// Starts re-checking the automatic holiday theme when the date changes.
+-  void startDateWatch() {
+-    _dateWatchStarted = true;
+-    _lastAutoHolidayKey = autoHoliday?.occurrenceKey;
+-    _syncDateTimer();
+-  }
+-
+-  void _syncDateTimer() {
+-    final wanted = _dateWatchStarted && _settings.holidayAutoSwitch;
+-    if (!wanted) {
+-      _dateTimer?.cancel();
+-      _dateTimer = null;
+-    } else if (_dateTimer == null) {
+-      _scheduleDateTimer();
+-    }
+-  }
+-
+-  void _scheduleDateTimer() {
+-    final now = _clock();
+-    // A second past midnight so a slightly early wake-up still sees the new
+-    // day.
+-    final nextMidnight = DateTime(now.year, now.month, now.day + 1, 0, 0, 1);
+-    var delay = nextMidnight.difference(now);
+-    if (delay > _maxDateCheckInterval) delay = _maxDateCheckInterval;
+-    _dateTimer = Timer(delay, () {
+-      _dateTimer = null;
+-      checkDateChange();
+-      _syncDateTimer();
+-    });
+-  }
+-
+-  /// Notifies listeners if the automatic holiday theme differs from the one
+-  /// last seen. Called by the date timer; public so tests can drive it.
+-  @visibleForTesting
+-  void checkDateChange() {
+-    final key = autoHoliday?.occurrenceKey;
+-    if (key == _lastAutoHolidayKey) return;
+-    _lastAutoHolidayKey = key;
+-    notifyListeners();
+-  }
+-
+-  @visibleForTesting
+-  bool get hasDateTimer => _dateTimer != null;
+-
+-  @override
+-  void dispose() {
+-    _dateTimer?.cancel();
+-    _dateTimer = null;
+-    super.dispose();
++    await updateSettings(_settings.copyWith(activeThemeId: themeId));
+   }
+ 
+   /// Adds [theme] or replaces the saved theme with the same ID.
+@@ -459,8 +329,7 @@ class AppSettingsService extends ChangeNotifier {
+       customThemes: themes,
+       activeThemeId: apply ? theme.id : _settings.activeThemeId,
+     );
+-    // Applying a theme is a manual choice, like [setActiveTheme].
+-    await updateSettings(apply ? _dismissAutoHoliday(next) : next);
++    await updateSettings(next);
+   }
+ 
+   Future<void> deleteCustomTheme(String themeId) async {
+diff --git a/test/services/holiday_auto_switch_test.dart b/test/services/holiday_auto_switch_test.dart
+index 392a775..770598e 100644
+--- a/test/services/holiday_auto_switch_test.dart
++++ b/test/services/holiday_auto_switch_test.dart
+@@ -89,37 +89,7 @@ void main() {
+     });
+   });
+ 
+-  group('settings JSON', () {
+-    test('auto switch defaults to true', () {
+-      expect(AppSettings().holidayAutoSwitch, isTrue);
+-      expect(AppSettings.fromJson({}).holidayAutoSwitch, isTrue);
+-      expect(AppSettings().holidayThemeDismissed, isNull);
+-    });
+-
+-    test('round-trips', () {
+-      final settings = AppSettings(
+-        holidayAutoSwitch: false,
+-        holidayThemeDismissed: 'preset:christmas@2026-12-25',
+-      );
+-      final decoded = AppSettings.fromJson(
+-        jsonDecode(jsonEncode(settings.toJson())) as Map<String, dynamic>,
+-      );
+-      expect(decoded.holidayAutoSwitch, isFalse);
+-      expect(decoded.holidayThemeDismissed, 'preset:christmas@2026-12-25');
+-      expect(settings.toJson()['holiday_auto_switch'], isFalse);
+-    });
+-
+-    test('copyWith can clear the dismissal', () {
+-      final settings = AppSettings(holidayThemeDismissed: 'x');
+-      expect(settings.copyWith().holidayThemeDismissed, 'x');
+-      expect(
+-        settings.copyWith(holidayThemeDismissed: null).holidayThemeDismissed,
+-        isNull,
+-      );
+-    });
+-  });
+-
+-  group('AppSettingsService', () {
++  group('manual themes', () {
+     late DateTime now;
+     late AppSettingsService service;
+ 
+@@ -129,150 +99,105 @@ void main() {
+       await PrefsManager.initialize();
+       now = DateTime(2026, 7, 1, 12);
+       service = AppSettingsService(clock: () => now);
+-      await service.loadSettings();
+     });
+ 
+     tearDown(() => service.dispose());
+ 
+-    test('holiday theme overrides without touching activeThemeId', () async {
+-      await service.setActiveTheme('preset:forest');
+-      final ownId = service.settings.activeThemeId;
+-      expect(service.activeCustomTheme?.id, ownId);
+-
+-      now = DateTime(2026, 12, 10, 9);
+-      expect(service.activeCustomTheme?.id, christmas);
+-      expect(service.autoHolidayTheme?.id, christmas);
+-      expect(service.settings.activeThemeId, ownId);
+-      expect(service.chosenCustomTheme?.id, ownId);
+-
+-      now = DateTime(2027, 1, 2, 9);
+-      expect(service.activeCustomTheme?.id, ownId);
+-      expect(service.autoHolidayTheme, isNull);
+-    });
+-
+-    test('stock theme users get the holiday theme too', () {
+-      now = DateTime(2026, 10, 31, 20);
+-      expect(service.settings.activeThemeId, isNull);
+-      expect(service.activeCustomTheme?.id, halloween);
++    Future<void> loadLegacy(Map<String, dynamic> settings) async {
++      await PrefsManager.instance.setString('app_settings', jsonEncode(settings));
++      await service.loadSettings();
++    }
++
++    test('fresh install always uses the stock theme', () async {
++      for (final date in [
++        DateTime(2026, 10, 31),
++        DateTime(2026, 11, 26),
++        DateTime(2026, 12, 25),
++        DateTime(2027, 1, 1),
++      ]) {
++        now = date;
++        await service.loadSettings();
++        expect(service.settings.activeThemeId, isNull);
++        expect(service.settings.themeMode, 'system');
++        expect(service.activeCustomTheme, isNull);
++      }
+     });
+ 
+-    test('manual pick dismisses only the current occurrence', () async {
+-      now = DateTime(2026, 10, 20);
+-      expect(service.activeCustomTheme?.id, halloween);
+-
+-      await service.setActiveTheme(null);
++    test('legacy automatic overlay is ignored without losing settings', () async {
++      now = DateTime(2026, 12, 25);
++      await loadLegacy({
++        'holiday_auto_switch': true,
++        'holiday_theme_dismissed': 'preset:christmas@2025-12-25',
++        'theme_mode': 'dark',
++        'holiday_animations_enabled': false,
++      });
+       expect(service.activeCustomTheme, isNull);
+-      expect(
+-        service.settings.holidayThemeDismissed,
+-        'preset:halloween@2026-10-31',
+-      );
+-
+-      now = DateTime(2026, 10, 31, 23);
++      expect(service.settings.themeMode, 'dark');
++      expect(service.settings.holidayAnimationsEnabled, isFalse);
++      await service.updateSettings(service.settings.copyWith());
++      final stored = jsonDecode(
++        PrefsManager.instance.getString('app_settings')!,
++      ) as Map<String, dynamic>;
++      expect(stored['holiday_auto_switch'], isFalse);
++      expect(stored['holiday_theme_dismissed'], isNull);
++      expect(stored['theme_mode'], 'dark');
++    });
++
++    test('older settings without automatic flag stay plain', () async {
++      now = DateTime(2026, 12, 31);
++      await loadLegacy({'theme_mode': 'light'});
+       expect(service.activeCustomTheme, isNull);
++      expect(service.settings.themeMode, 'light');
++    });
+ 
+-      // Next holiday switches again.
+-      now = DateTime(2026, 11, 20);
+-      expect(service.activeCustomTheme?.id, thanksgiving);
++    test('explicit regular and holiday choices survive an update', () async {
++      now = DateTime(2026, 12, 25);
++      for (final preset in [...CustomTheme.presets, ...CustomTheme.holidayPresets]) {
++        await loadLegacy({
++          'holiday_auto_switch': true,
++          'active_theme_id': preset.id,
++        });
++        expect(service.activeCustomTheme?.id, preset.id);
++        await service.updateSettings(service.settings.copyWith());
++        await service.loadSettings();
++        expect(service.activeCustomTheme?.id, preset.id);
++      }
++    });
+ 
+-      // Next year's Halloween too.
+-      now = DateTime(2027, 10, 20);
+-      expect(service.activeCustomTheme?.id, halloween);
++    test('custom theme survives upgrade and unknown IDs use stock', () async {
++      final custom = CustomTheme.presets.first.copyWith(id: 'custom:example');
++      await loadLegacy({
++        'holiday_auto_switch': true,
++        'active_theme_id': custom.id,
++        'custom_themes': [custom.toJson()],
++      });
++      expect(service.activeCustomTheme, custom);
++      await service.setActiveTheme('missing');
++      expect(service.activeCustomTheme, isNull);
+     });
+ 
+-    test('picking a stock mode dismisses too', () async {
+-      now = DateTime(2026, 12, 20);
++    test('manual holiday selection stays selected after the date changes', () async {
++      now = DateTime(2026, 12, 25);
++      await service.loadSettings();
++      await service.setActiveTheme(christmas);
++      now = DateTime(2027, 1, 1);
++      await service.loadSettings();
+       expect(service.activeCustomTheme?.id, christmas);
+       await service.setThemeMode('dark');
+       expect(service.activeCustomTheme, isNull);
+-      expect(service.settings.themeMode, 'dark');
+-
+-      now = DateTime(2026, 12, 26);
+-      expect(service.activeCustomTheme?.id, newYear);
+-    });
+-
+-    test(
+-      'picking the auto-applied holiday preset is not a dismissal',
+-      () async {
+-        await service.setActiveTheme('preset:forest');
+-        final ownId = service.settings.activeThemeId;
+-        now = DateTime(2026, 12, 20);
+-
+-        await service.setActiveTheme(christmas);
+-        expect(service.settings.holidayThemeDismissed, isNull);
+-        expect(service.settings.activeThemeId, ownId);
+-        expect(service.activeCustomTheme?.id, christmas);
+-
+-        now = DateTime(2027, 1, 5);
+-        expect(service.activeCustomTheme?.id, ownId);
+-      },
+-    );
+-
+-    test('a user who picked the holiday preset keeps it', () async {
+       await service.setActiveTheme(halloween);
+-      now = DateTime(2026, 10, 20);
+-      expect(service.autoHolidayTheme, isNull);
+-      expect(service.activeCustomTheme?.id, halloween);
+-      now = DateTime(2026, 11, 1);
+       expect(service.activeCustomTheme?.id, halloween);
+-    });
+-
+-    test('auto switch off keeps the user theme', () async {
+-      await service.setHolidayAutoSwitch(false);
+-      now = DateTime(2026, 12, 25);
+-      expect(service.activeCustomTheme, isNull);
+-      expect(service.autoHolidayTheme, isNull);
+-
+-      await service.setHolidayAutoSwitch(true);
+-      expect(service.activeCustomTheme?.id, christmas);
+-    });
+-
+-    test('turning auto switch back on forgets the dismissal', () async {
+-      now = DateTime(2026, 12, 20);
+-      await service.setThemeMode('light');
++      await service.setActiveTheme(null);
++      await service.loadSettings();
+       expect(service.activeCustomTheme, isNull);
+-      await service.setHolidayAutoSwitch(false);
+-      await service.setHolidayAutoSwitch(true);
+-      expect(service.settings.holidayThemeDismissed, isNull);
+-      expect(service.activeCustomTheme?.id, christmas);
+-    });
+-
+-    test('date timer runs only once started and while enabled', () async {
+-      expect(service.hasDateTimer, isFalse);
+-      service.startDateWatch();
+-      expect(service.hasDateTimer, isTrue);
+-      await service.setHolidayAutoSwitch(false);
+-      expect(service.hasDateTimer, isFalse);
+-      await service.setHolidayAutoSwitch(true);
+-      expect(service.hasDateTimer, isTrue);
+-      service.dispose();
+-      expect(service.hasDateTimer, isFalse);
+-      // tearDown disposes again; use a fresh service there.
+-      service = AppSettingsService(clock: () => now);
++      expect(service.settings.themeMode, 'dark');
+     });
++  });
+ 
+-    test('date change notifies only when the holiday theme changes', () {
+-      now = DateTime(2026, 12, 6, 23);
+-      service.startDateWatch();
+-      var notified = 0;
+-      service.addListener(() => notified++);
+-
+-      now = DateTime(2026, 12, 7, 0, 0, 1);
+-      service.checkDateChange();
+-      expect(notified, 0);
+-
+-      now = DateTime(2026, 12, 8, 0, 0, 1);
+-      service.checkDateChange();
+-      expect(notified, 1);
+-      expect(service.activeCustomTheme?.id, christmas);
+-
+-      now = DateTime(2026, 12, 9, 0, 0, 1);
+-      service.checkDateChange();
+-      expect(notified, 1);
+-
+-      now = DateTime(2026, 12, 26, 0, 0, 1);
+-      service.checkDateChange();
+-      expect(notified, 2);
+-      expect(service.activeCustomTheme?.id, newYear);
+-    });
++  test('legacy auto-switch fields are disabled when preferences are serialized', () {
++    final settings = AppSettings.fromJson({'holiday_auto_switch': true});
++    expect(settings.toJson()['holiday_auto_switch'], isFalse);
++    expect(settings.toJson()['holiday_theme_dismissed'], isNull);
++    expect(AppSettings().toJson()['holiday_auto_switch'], isFalse);
+   });
+ }

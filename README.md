@@ -12,7 +12,11 @@ source with the promo nags stripped:
 - DNS-driven banner loader
 - Network-map "contribute" opt-in prompt (upload defaults to off)
 
-and with an [in-app updater](#in-app-updates) from [`patches/`](patches/).
+Holiday themes remain available under Themes, but are manual only. The stock
+theme is the default; updates preserve your saved selection. Holiday message
+animations are unchanged.
+
+The builds also include an [in-app updater](#in-app-updates) from [`patches/`](patches/).
 
 The channel message menu's **Message privately** and **Add to contacts** started
 here and are part of MeshCore Open itself since BETA-99.0.6.
