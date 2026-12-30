@@ -1,12 +1,8 @@
 name: Build MeshCore Open (AppImage + APK + Windows)
 
-# Triggers:
-#   - workflow_dispatch: Actions → Run workflow (always builds both)
-#   - push to master touching patches/ or the build scripts: rebuild both for the
-#     current upstream tag so feature changes ship without waiting for upstream
-#   - schedule: poll zjs81/meshcore-open for a new release tag. Builds whatever
-#     asset our matching release is missing (AppImage and/or APK). GitHub has
-#     no cross-repo "on release" event, so hourly cron is how we notice.
+# Pushes and manual dispatch rebuild the current upstream release.
+# The hourly schedule builds when upstream or the builder changes, or when the
+# last release is incomplete. A completed revision is never overwritten.
 on:
   push:
     branches: [master]
@@ -18,6 +14,10 @@ on:
       - "build-windows.sh"
       - "installer/**"
       - "strip_nags.py"
+      - "test_strip_nags.py"
+      - "release_version.py"
+      - "test_release_version.py"
+      - ".github/workflows/build.yml"
   schedule:
     - cron: "15 * * * *"
   workflow_dispatch:
@@ -34,10 +34,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.upstream.outputs.tag }}
-      need_appimage: ${{ steps.check.outputs.need_appimage }}
-      need_apk: ${{ steps.check.outputs.need_apk }}
-      need_windows: ${{ steps.check.outputs.need_windows }}
+      release_version: ${{ steps.plan.outputs.release_version }}
+      android_code: ${{ steps.plan.outputs.android_code }}
+      need_build: ${{ steps.plan.outputs.need_build }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Get latest upstream release tag
         id: upstream
         env:
@@ -47,35 +49,32 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Upstream latest tag: $TAG"
 
-      - name: Decide what to build
-        id: check
+      - name: Plan downstream release
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.upstream.outputs.tag }}
+          REPO: ${{ github.repository }}
         run: |
-          if [[ "${{ github.event_name }}" != "schedule" ]]; then
-            echo "need_appimage=true" >> "$GITHUB_OUTPUT"
-            echo "need_apk=true" >> "$GITHUB_OUTPUT"
-            echo "need_windows=true" >> "$GITHUB_OUTPUT"
-            echo "${{ github.event_name }} run; building everything for $TAG."
-            exit 0
+          python3 -m unittest test_release_version test_strip_nags
+          gh api "repos/zjs81/meshcore-open/contents/pubspec.yaml?ref=$TAG" \
+            -H "Accept: application/vnd.github.raw" > /tmp/upstream-pubspec.yaml
+          if ! gh api "repos/$REPO/releases/latest" > /tmp/latest-release.json 2>/tmp/latest-release.err; then
+            if grep -q 'HTTP 404' /tmp/latest-release.err; then
+              echo '{}' > /tmp/latest-release.json
+            else
+              cat /tmp/latest-release.err >&2
+              exit 1
+            fi
           fi
-          assets=$(gh release view "$TAG" --repo "${{ github.repository }}" \
-                     --json assets --jq '.assets[].name' 2>/dev/null || true)
-          if grep -q '\.AppImage$' <<<"$assets"; then need_appimage=false; else need_appimage=true; fi
-          if grep -q '\.apk$' <<<"$assets"; then need_apk=false; else need_apk=true; fi
-          if grep -q 'windows-x64-setup\.exe$' <<<"$assets"; then need_windows=false; else need_windows=true; fi
-          echo "need_appimage=$need_appimage" >> "$GITHUB_OUTPUT"
-          echo "need_apk=$need_apk" >> "$GITHUB_OUTPUT"
-          echo "need_windows=$need_windows" >> "$GITHUB_OUTPUT"
-          echo "$TAG: need_appimage=$need_appimage need_apk=$need_apk need_windows=$need_windows"
+          python3 release_version.py plan --pubspec /tmp/upstream-pubspec.yaml \
+            --latest /tmp/latest-release.json --upstream-tag "$TAG" \
+            --commit "$GITHUB_SHA" --run "$GITHUB_RUN_NUMBER" \
+            --event "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
 
   theme-tests:
     needs: prepare
-    if: >-
-      needs.prepare.outputs.need_appimage == 'true' ||
-      needs.prepare.outputs.need_apk == 'true' ||
-      needs.prepare.outputs.need_windows == 'true'
+    if: needs.prepare.outputs.need_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,7 +104,7 @@ jobs:
 
   appimage:
     needs: [prepare, theme-tests]
-    if: needs.prepare.outputs.need_appimage == 'true'
+    if: needs.prepare.outputs.need_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout builder repo
@@ -140,6 +139,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH_GH_REPO: ${{ github.repository }}
           BUILD_ID: ${{ github.run_number }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
         run: |
           chmod +x build-appimage.sh strip_nags.py
           python3 test_strip_nags.py
@@ -159,7 +159,7 @@ jobs:
 
   android:
     needs: [prepare, theme-tests]
-    if: needs.prepare.outputs.need_apk == 'true'
+    if: needs.prepare.outputs.need_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout builder repo
@@ -201,6 +201,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH_REPO: ${{ github.repository }}
           BUILD_ID: ${{ github.run_number }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          ANDROID_VERSION_CODE: ${{ needs.prepare.outputs.android_code }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -210,6 +212,13 @@ jobs:
           python3 test_strip_nags.py
           ./build-apk.sh
           ls -l *.apk android-update.json
+          # Inspect the actual signed APK, not just the requested Flutter flags.
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          aapt="$(find "$sdk/build-tools" -type f -name aapt | sort -V | tail -n1)"
+          test -x "$aapt"
+          badging="$("$aapt" dump badging "MeshcoreOpen-${RELEASE_VERSION}-arm64-v8a.apk")"
+          grep -F "package: name='com.meshcore.meshcore_open' versionCode='${ANDROID_VERSION_CODE}' versionName='${RELEASE_VERSION}'" <<<"$badging"
+
 
       - uses: actions/upload-artifact@v4
         with:
@@ -221,7 +230,7 @@ jobs:
 
   windows:
     needs: [prepare, theme-tests]
-    if: needs.prepare.outputs.need_windows == 'true'
+    if: needs.prepare.outputs.need_build == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -274,6 +283,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH_REPO: ${{ github.repository }}
           BUILD_ID: ${{ github.run_number }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
         run: |
           ./build-windows.sh
           ls -l *-windows-x64-setup.exe windows-update.json
@@ -288,39 +298,84 @@ jobs:
 
   release:
     needs: [prepare, appimage, android, windows]
+    # All clients read /releases/latest; do not expose a partial release with a
+    # missing platform feed. The hourly schedule retries an unpublished change.
     if: >-
-      !cancelled() &&
-      (needs.appimage.result == 'success' || needs.android.result == 'success' ||
-       needs.windows.result == 'success')
+      needs.appimage.result == 'success' &&
+      needs.android.result == 'success' &&
+      needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Publish GitHub Release
+      - name: Validate release assets and update feeds
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.release_version }}
+        run: |
+          python3 release_version.py verify --dist dist --repo "$REPO" \
+            --version "$VERSION" --run "$GITHUB_RUN_NUMBER"
+
+      - name: Publish immutable GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.release_version }}
           REPO: ${{ github.repository }}
         run: |
-          shopt -s nullglob
-          files=(dist/*)
-          ls -l "${files[@]}"
-          notes="Builds of zjs81/meshcore-open \`$TAG\` from source, with the \"get a node\" shop banner and map-contribute prompt removed.
-
-          All three check this repo for newer builds and offer to install them from inside the app (Android shows its usual install confirmation).
-
-          - **Linux:** \`MeshcoreOpen-x86_64.AppImage\` (zsync self-update supported)
-          - **Windows (x64):** \`MeshcoreOpen-*-windows-x64-setup.exe\` — per-user install, no admin needed. Not code-signed, so SmartScreen may warn (More info → Run anyway).
-          - **Android (arm64):** \`MeshcoreOpen-*-arm64-v8a.apk\` — package \`com.meshcore.meshcore_open\` (uninstall the official app first; different signing key). Track updates with Obtainium: add \`https://github.com/$REPO\`."
-          notes="$(sed 's/^          //' <<<"$notes")"
-
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
-            gh release edit "$TAG" --repo "$REPO" --notes "$notes"
-          else
-            gh release create "$TAG" "${files[@]}" --repo "$REPO" \
-              --title "MeshCore Open $TAG" --notes "$notes"
+          # A queued older run must not displace a newer release.
+          if ! gh api "repos/$REPO/releases/latest" > /tmp/latest-release.json 2>/tmp/latest-release.err; then
+            if grep -q 'HTTP 404' /tmp/latest-release.err; then
+              echo '{}' > /tmp/latest-release.json
+            else
+              cat /tmp/latest-release.err >&2
+              exit 1
+            fi
           fi
+          latest_run="$(jq -r '(.body // "") | split("\n") | map(select(startswith("Builder-Run: "))) | first // "Builder-Run: 0" | split(": ")[1]' /tmp/latest-release.json)"
+          if (( latest_run >= GITHUB_RUN_NUMBER )); then
+            echo "Build $latest_run is already published; skipping stale run."
+            exit 0
+          fi
+
+          cat > /tmp/release-notes.md <<EOF
+          Builds of zjs81/meshcore-open $UPSTREAM_TAG from source, with our downstream patches.
+          Holiday themes are manual-only; shop banner and map-contribute prompt are removed.
+
+          - Linux: MeshcoreOpen-x86_64.AppImage (zsync supported)
+          - Windows (x64): per-user installer; unsigned, so SmartScreen may warn.
+          - Android (arm64): package com.meshcore.meshcore_open (same builder signing key).
+            Track updates with Obtainium: https://github.com/$REPO.
+
+          All platforms support user-approved in-app updates.
+
+          Builder-Run: $GITHUB_RUN_NUMBER
+          Builder-Commit: $GITHUB_SHA
+          Upstream-Tag: $UPSTREAM_TAG
+          EOF
+
+          # Upload into a draft so /latest never points at an incomplete upload.
+          # Only an unfinished draft for this exact revision may be resumed.
+          if gh release view "$VERSION" --repo "$REPO" --json isDraft,body,targetCommitish > /tmp/release-state; then
+            if ! jq -e --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_NUMBER" \
+                --arg upstream "$UPSTREAM_TAG" \
+                '.isDraft and .targetCommitish == $commit and
+                 (.body | split("\n") | index("Builder-Run: " + $run) != null) and
+                 (.body | split("\n") | index("Upstream-Tag: " + $upstream) != null)' \
+                /tmp/release-state >/dev/null; then
+              echo "Refusing to replace published or unrelated release $VERSION" >&2
+              exit 1
+            fi
+            gh release upload "$VERSION" dist/* --repo "$REPO" --clobber
+          else
+            gh release create "$VERSION" dist/* --repo "$REPO" --draft \
+              --target "$GITHUB_SHA" --title "MeshCore Open $VERSION" \
+              --notes-file /tmp/release-notes.md
+          fi
+          gh release edit "$VERSION" --repo "$REPO" --notes-file /tmp/release-notes.md \
+            --draft=false --latest

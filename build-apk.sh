@@ -43,6 +43,8 @@ ANDROID_AUTO="${ANDROID_AUTO:-true}"
 # In-app self-update: increasing build number (CI run number) and the repo
 # whose latest release carries android-update.json. Unset BUILD_ID disables it.
 BUILD_ID="${BUILD_ID:-}"
+RELEASE_VERSION="${RELEASE_VERSION:-}" # downstream version/tag; empty for local builds
+ANDROID_VERSION_CODE="${ANDROID_VERSION_CODE:-}"
 PUBLISH_REPO="${PUBLISH_REPO:-ilikehamradio/MeshCore-Open-Builder}"
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.build-apk}"
@@ -129,11 +131,16 @@ main() {
       "--dart-define=BUILDER_UPDATE_BASE=https://github.com/${PUBLISH_REPO}/releases/latest/download/"
     )
   fi
+  local version_args=()
+  if [[ -n "${RELEASE_VERSION}" ]]; then
+    [[ "${ANDROID_VERSION_CODE}" =~ ^[1-9][0-9]*$ ]] || { echo "ANDROID_VERSION_CODE required for a versioned release" >&2; exit 1; }
+    version_args=(--build-name="${RELEASE_VERSION}" --build-number="${ANDROID_VERSION_CODE}")
+  fi
   (
     cd "${src_dir}"
     "${flutter}" pub get
     "${flutter}" build apk --release --no-pub \
-      --android-project-arg="androidAuto=${ANDROID_AUTO}" "${defines[@]}"
+      --android-project-arg="androidAuto=${ANDROID_AUTO}" "${version_args[@]}" "${defines[@]}"
   )
 
   local built="${src_dir}/build/app/outputs/flutter-apk/app-release.apk"
@@ -141,6 +148,8 @@ main() {
 
   local version
   version="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "${src_dir}/pubspec.yaml" | head -n1)"
+  version="${RELEASE_VERSION:-${version}}"
+  local release_tag="${RELEASE_VERSION:-${tag}}"
   local out="${OUTPUT_APK:-${SCRIPT_DIR}/MeshcoreOpen-${version}-arm64-v8a.apk}"
   cp "${built}" "${out}"
   rm -f "${src_dir}/android/app/release.jks" "${src_dir}/android/key.properties"
@@ -153,8 +162,8 @@ main() {
 {
   "build": ${BUILD_ID},
   "version": "${version}",
-  "tag": "${tag}",
-  "url": "https://github.com/${PUBLISH_REPO}/releases/download/${tag}/$(basename "${out}")",
+  "tag": "${release_tag}",
+  "url": "https://github.com/${PUBLISH_REPO}/releases/download/${release_tag}/$(basename "${out}")",
   "sha256": "${sha}"
 }
 EOF

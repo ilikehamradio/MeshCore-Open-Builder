@@ -27,6 +27,7 @@ GITHUB_REPO="${GITHUB_REPO:-zjs81/meshcore-open}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-}"
 PUBLISH_REPO="${PUBLISH_REPO:-ilikehamradio/MeshCore-Open-Builder}"
 BUILD_ID="${BUILD_ID:-}"
+RELEASE_VERSION="${RELEASE_VERSION:-}" # downstream version/tag; empty for local builds
 STRIP_NAGS_PY="${SCRIPT_DIR}/strip_nags.py"
 WORK_DIR="${WORK_DIR:-${SCRIPT_DIR}/.build-windows}"
 FEED_NAME="windows-update.json"
@@ -106,6 +107,8 @@ main() {
 
   local version name
   version="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "${src_dir}/pubspec.yaml" | head -n1)"
+  version="${RELEASE_VERSION:-${version}}"
+  local release_tag="${RELEASE_VERSION:-${tag}}"
   name="MeshcoreOpen-${version}-windows-x64-setup"
 
   # Git Bash rewrites /-prefixed args as paths; ISCC options must pass as-is.
@@ -127,8 +130,8 @@ main() {
 {
   "build": ${BUILD_ID},
   "version": "${version}",
-  "tag": "${tag}",
-  "url": "https://github.com/${PUBLISH_REPO}/releases/download/${tag}/${name}.exe",
+  "tag": "${release_tag}",
+  "url": "https://github.com/${PUBLISH_REPO}/releases/download/${release_tag}/${name}.exe",
   "sha256": "${sha}"
 }
 EOF

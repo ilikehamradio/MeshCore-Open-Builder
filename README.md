@@ -21,8 +21,17 @@ The builds also include an [in-app updater](#in-app-updates) from [`patches/`](p
 The channel message menu's **Message privately** and **Add to contacts** started
 here and are part of MeshCore Open itself since BETA-99.0.6.
 
-A GitHub Action polls upstream hourly and publishes a release per upstream tag.
-Pushing a change to `patches/` or the build scripts rebuilds the current tag.
+A GitHub Action polls upstream hourly and builds the newest upstream release
+with our patches. Changes to the builder also trigger builds, even if upstream
+has not released anything new. Each successful build gets a new release tag,
+using `<upstream-version>.<CI-run-number>` (for example, `99.0.6.77`).
+The APK's version name matches the release tag and its Android version code
+is independently increasing (1,000,000 + CI run number), so Obtainium can see
+downstream-only upgrades. The package name and signing key are unchanged.
+
+The three platform artifacts and update feeds are verified and published
+together; if a build fails, the previous release stays available and the next
+hourly check retries the unpublished change.
 
 | Platform | Asset | Updates |
 |---|---|---|
@@ -52,7 +61,7 @@ uninstall and reinstall.
 ## Local builds
 
 ```sh
-python3 test_strip_nags.py
+python3 -m unittest test_strip_nags test_release_version
 ./build-appimage.sh                     # needs flutter + linux desktop deps
 ALLOW_DEBUG_SIGNING=1 ./build-apk.sh    # needs flutter + JDK 17 + Android SDK
 ```

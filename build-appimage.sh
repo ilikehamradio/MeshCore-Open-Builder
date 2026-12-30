@@ -49,6 +49,7 @@ UPSTREAM_TAG="${UPSTREAM_TAG:-}"
 # In-app self-update: increasing build number (CI run number) and the repo
 # whose latest release carries linux-update.json. Unset BUILD_ID disables it.
 BUILD_ID="${BUILD_ID:-}"
+RELEASE_VERSION="${RELEASE_VERSION:-}" # downstream version/tag; empty for local builds
 PUBLISH_GH_REPO="${PUBLISH_GH_REPO:-${PUBLISH_OWNER}/${PUBLISH_REPO}}"
 BUILT_TAG=""
 BUILT_VERSION=""
@@ -95,7 +96,7 @@ cleanup_workspace() {
   shopt -s dotglob nullglob
   for path in "${SCRIPT_DIR}"/*; do
     case "$(basename "${path}")" in
-      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|build-windows.sh|installer|apply-patches.sh|patches|.gitattributes|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|test-impact-map.json|LICENSE|.git|.github)
+      "${script_name}"|"${OUTPUT_NAME}"|"${ZSYNC_NAME}"|build-apk.sh|build-windows.sh|installer|apply-patches.sh|patches|.gitattributes|setup-signing.sh|*.apk|README.md|__pycache__|.gitignore|strip_nags.py|test_strip_nags.py|release_version.py|test_release_version.py|test-impact-map.json|LICENSE|.git|.github)
         continue
         ;;
     esac
@@ -448,8 +449,10 @@ build_from_patched_source() {
     fi
     MESHCORE_BUILD_APPIMAGE=0 "${flutter_bin}" build linux --release --no-pub "${defines[@]}"
   )
-  BUILT_TAG="${tag}"
+  BUILT_TAG="${RELEASE_VERSION:-${tag}}"
   BUILT_VERSION="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "${src_dir}/pubspec.yaml" | head -n1)"
+
+  BUILT_VERSION="${RELEASE_VERSION:-${BUILT_VERSION}}"
 
   bundle_dir="${src_dir}/build/linux/x64/release/bundle"
   if [[ ! -d "${bundle_dir}" ]]; then

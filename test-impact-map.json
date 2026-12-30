@@ -1,5 +1,24 @@
 {
-  "strip_nags.py": ["test_strip_nags.py"],
-  "build-appimage.sh": ["test_strip_nags.py"],
-  "build-apk.sh": ["test_strip_nags.py"]
+  "strip_nags.py": [
+    "test_strip_nags.py"
+  ],
+  "build-appimage.sh": [
+    "test_strip_nags.py",
+    "test_release_version.py"
+  ],
+  "build-apk.sh": [
+    "test_strip_nags.py",
+    "test_release_version.py"
+  ],
+  "release_version.py": [
+    "test_release_version.py"
+  ],
+  "build-windows.sh": [
+    "test_strip_nags.py",
+    "test_release_version.py"
+  ],
+  ".github/workflows/build.yml": [
+    "test_strip_nags.py",
+    "test_release_version.py"
+  ]
 }
